@@ -7,6 +7,7 @@ import {
   Globe,
   Home,
   Layers,
+  Loader2,
   LogIn,
   LogOut,
   Menu,
@@ -26,6 +27,7 @@ import {
   FlowWorkflow,
   LanguageCode,
   ScheduledPost,
+  STUDIO_MEDIA,
   StudioProject,
 } from './types/studio';
 import { auth, signInWithGoogle, signOutUser, testConnection } from './lib/firebase';
@@ -295,6 +297,9 @@ export default function App() {
     const unsubProjects = subscribeOwnerCollection<StudioProject>('projects', uid, (rows) => {
       if (rows.length > 0) {
         setProjects(rows);
+        setActiveProject((curr) =>
+          rows.some((p) => p.id === curr.id) ? curr : rows[0]
+        );
         writeLocalJson(LOCAL_KEYS.projects, rows);
       }
     });
@@ -376,7 +381,11 @@ export default function App() {
   };
 
   const handleDeleteProject = async (id: string) => {
-    setProjects((prev) => prev.filter((p) => p.id !== id));
+    const remaining = projects.filter((p) => p.id !== id);
+    setProjects(remaining);
+    if (activeProject.id === id) {
+      setActiveProject(remaining[0] || createStarterProject(ownerId));
+    }
     if (user) {
       await deleteDocCloud('projects', id);
     }
@@ -436,10 +445,31 @@ export default function App() {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Gagal masuk dengan Google.');
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code || '')
+          : '';
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (code === 'auth/unauthorized-domain' || rawMsg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+        setAuthError(
+          `Domain "${host}" belum diizinkan di Firebase. Tambahkan domain tersebut di Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/popup-closed-by-user' || rawMsg.includes('popup-closed-by-user')) {
+        setAuthError('Jendela masuk Google ditutup sebelum selesai.');
+      } else {
+        setAuthError(rawMsg || 'Gagal masuk dengan Google.');
+      }
     } finally {
       setAuthBusy(false);
     }
+  };
+
+  const handleSignOut = async () => {
+    setMobileMenuOpen(false);
+    setWorkspace('overview');
+    setAuthError('');
+    await signOutUser();
   };
 
   const navItems: Array<{ id: ActiveWorkspace; label: string; icon: typeof Home }> = [
@@ -453,6 +483,140 @@ export default function App() {
   ];
 
   const activeNavLabel = navItems.find((n) => n.id === workspace)?.label || t.brand;
+  const iconSrc = `${(import.meta.env?.BASE_URL || '/').replace(/\/$/, '')}/icon.svg`;
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#FAFAFB] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
+        <div className="flex flex-col items-center gap-3">
+          <img src={iconSrc} alt="Celeng Konten" className="w-10 h-10 rounded-xl" />
+          <div className="flex items-center gap-2 text-sm font-medium text-slate-600 dark:text-slate-400">
+            <Loader2 className="w-4 h-4 animate-spin text-indigo-600 dark:text-indigo-400" />
+            <span>Memuat sesi studio...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+    const isUnauthorizedDomain =
+      authError.includes('belum diizinkan') || authError.includes('auth/unauthorized-domain');
+
+    return (
+      <div className="min-h-screen bg-[#FAFAFB] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 flex flex-col">
+        <header className="h-16 px-5 lg:px-10 flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="flex items-center gap-2.5">
+            <img src={iconSrc} alt="Celeng Konten" className="w-7 h-7 rounded-lg" />
+            <span className="font-display text-[17px] font-bold tracking-tight text-slate-900 dark:text-white">
+              {t.brand}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs">
+              <Globe className="w-3.5 h-3.5 text-slate-500" />
+              <select
+                value={language}
+                onChange={(e) => setLanguage(e.target.value as LanguageCode)}
+                aria-label="Pilih Bahasa"
+                className="bg-transparent text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer"
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code} className="bg-white dark:bg-slate-900">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              aria-label={theme === 'dark' ? t.lightMode : t.darkMode}
+              className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 grid lg:grid-cols-12">
+          <section className="lg:col-span-6 flex items-center justify-center px-6 py-12 lg:px-14">
+            <div className="w-full max-w-md space-y-6">
+              <div className="space-y-3">
+                <h1
+                  className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white leading-[1.15]"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Masuk untuk membuka seluruh studio {t.brand}
+                </h1>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Kelola proyek video 4K tanpa tanda air, transisi sinematik otomatis, subtitle AI, pembersih audio, partikel 3D, analitik YouTube, dan jadwal unggahan dalam satu ruang kerja tersinkronisasi akun Google Anda.
+                </p>
+              </div>
+
+              <div className="space-y-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => void handleGoogleSignIn()}
+                  disabled={authBusy}
+                  className="w-full py-3 px-5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-100 disabled:opacity-60 text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2.5 shadow-sm"
+                >
+                  {authBusy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <LogIn className="w-4 h-4" />
+                  )}
+                  {authBusy ? 'Menghubungkan akun Google...' : 'Masuk dengan Google'}
+                </button>
+
+                {authError && (
+                  <div className="rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 p-3.5 text-xs text-red-700 dark:text-red-300 space-y-2 leading-relaxed">
+                    <p>{authError}</p>
+                    {isUnauthorizedDomain && currentHost && (
+                      <a
+                        href="https://console.firebase.google.com/project/optimistic-willow-g3x0l/authentication/settings"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block font-semibold underline underline-offset-2 text-red-800 dark:text-red-200"
+                      >
+                        Buka Pengaturan Authorized Domains Firebase
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-x-6 gap-y-2 text-xs text-slate-600 dark:text-slate-400">
+                <span>Video Editor &amp; Transisi AI</span>
+                <span>Ekspor Batch 4K</span>
+                <span>Subtitle &amp; Audio AI</span>
+                <span>Partikel 3D Intro</span>
+                <span>Flow Otomatisasi</span>
+                <span>YouTube Studio &amp; Jadwal</span>
+              </div>
+            </div>
+          </section>
+
+          <section className="hidden lg:block lg:col-span-6 relative overflow-hidden bg-slate-900">
+            <img
+              src={STUDIO_MEDIA[0].url}
+              alt="Celeng Konten Studio Sinematik 4K"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-slate-950/30" />
+            <div className="absolute bottom-10 left-10 right-10 text-white space-y-2">
+              <p className="text-xs font-medium text-amber-300">Ruang Kerja Kreator</p>
+              <p className="text-2xl font-bold leading-snug max-w-md">
+                Dari ide, penyuntingan, hingga jadwal tayang — semua terbuka setelah masuk.
+              </p>
+            </div>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex bg-[#FAFAFB] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 transition-colors">
@@ -618,7 +782,7 @@ export default function App() {
                 )}
                 <button
                   type="button"
-                  onClick={() => void signOutUser()}
+                  onClick={() => void handleSignOut()}
                   className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1 whitespace-nowrap"
                 >
                   <LogOut className="w-3.5 h-3.5" />

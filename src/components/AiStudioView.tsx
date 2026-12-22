@@ -122,6 +122,10 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
   const [translations, setTranslations] = useState<TranslationBundleItem[]>([]);
   const [copiedLang, setCopiedLang] = useState('');
 
+  useEffect(() => {
+    setTrTitle(activeProject.title);
+  }, [activeProject.id, activeProject.title]);
+
   // Render live Thumbnail canvas
   useEffect(() => {
     if (tab !== 'thumbnail') return;

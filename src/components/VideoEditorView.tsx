@@ -398,15 +398,37 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
 
   const handleUploadImage = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      if (!dataUrl) return;
+      const rawUrl = String(reader.result || '');
+      if (!rawUrl) return;
       const img = new Image();
-      img.src = dataUrl;
-      imageCacheRef.current.set(dataUrl, img);
-      updateActiveScene({ bgType: 'custom', bgImage: dataUrl });
+      img.onload = () => {
+        let finalUrl = rawUrl;
+        try {
+          const maxDim = 960;
+          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          const w = Math.max(1, Math.round((img.naturalWidth || 960) * scale));
+          const h = Math.max(1, Math.round((img.naturalHeight || 540) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, w, h);
+            finalUrl = canvas.toDataURL('image/jpeg', 0.72);
+          }
+        } catch {
+          finalUrl = rawUrl;
+        }
+        const cached = new Image();
+        cached.src = finalUrl;
+        imageCacheRef.current.set(finalUrl, cached);
+        updateActiveScene({ bgType: 'custom', bgImage: finalUrl });
+      };
+      img.src = rawUrl;
     };
     reader.readAsDataURL(file);
   };

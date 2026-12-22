@@ -12,14 +12,31 @@ import {
 } from '../types/studio';
 
 async function postJson<T>(url: string, body: Record<string, unknown>): Promise<T> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const data = await response.json().catch(() => ({}));
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error('Tidak dapat terhubung ke server AI. Periksa koneksi internet Anda lalu coba lagi.');
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+  const data = isJson ? await response.json().catch(() => ({})) : {};
+
   if (!response.ok) {
+    if (!isJson && (response.status === 404 || response.status === 405)) {
+      throw new Error(
+        'Layanan AI memerlukan server aplikasi aktif (tidak tersedia di hosting statis GitHub Pages). Fitur Editor, Transisi Manual, Ekspor 4K, dan Jadwal tetap berjalan normal.'
+      );
+    }
     throw new Error(data?.error || `Permintaan gagal (${response.status})`);
+  }
+  if (!isJson) {
+    throw new Error('Respons server tidak valid. Pastikan backend server sedang berjalan.');
   }
   return data as T;
 }

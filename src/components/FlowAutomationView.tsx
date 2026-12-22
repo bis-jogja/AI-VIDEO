@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   CheckCircle2,
@@ -33,6 +33,12 @@ export const FlowAutomationView: React.FC<FlowAutomationViewProps> = ({
   const [outputs, setOutputs] = useState<StepOutput[]>([]);
   const [error, setError] = useState('');
   const [savedNote, setSavedNote] = useState('');
+
+  useEffect(() => {
+    if (!running) {
+      setDraft(workflow);
+    }
+  }, [workflow, running]);
 
   const toggleStep = (id: string) => {
     setDraft((prev) => ({

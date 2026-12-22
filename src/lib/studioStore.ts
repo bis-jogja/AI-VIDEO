@@ -81,6 +81,22 @@ export async function syncUserProfile(
   }
 }
 
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export function subscribeOwnerCollection<T>(
   collectionName: string,
   uid: string,
@@ -99,7 +115,7 @@ export function subscribeOwnerCollection<T>(
       onData(rows);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, collectionName);
+      console.warn(`Firestore listener (${collectionName}) paused:`, error.message);
     }
   );
 }
@@ -110,6 +126,20 @@ export async function upsertProjectCloud(project: StudioProject, uid: string) {
   try {
     const ref = doc(db, 'projects', project.id);
     const snap = await getDoc(ref);
+    const safeScenes = project.scenes.slice(0, 20).map((scene) => {
+      const cleaned = stripUndefined({ ...scene });
+      // Prevent oversized base64 data URLs from exceeding Firestore's 1MB document limit
+      if (typeof cleaned.bgImage === 'string' && cleaned.bgImage.startsWith('data:') && cleaned.bgImage.length > 180_000) {
+        cleaned.bgImage = '';
+        cleaned.bgType = 'gradient';
+      }
+      return cleaned;
+    });
+    const safeThumb =
+      project.thumbnailImage && !project.thumbnailImage.startsWith('data:')
+        ? project.thumbnailImage.slice(0, 500)
+        : '';
+
     const payload = {
       ownerId: uid,
       title: project.title.slice(0, 140) || 'Proyek Tanpa Judul',
@@ -121,10 +151,10 @@ export async function upsertProjectCloud(project: StudioProject, uid: string) {
       soundtrackPreset: (project.soundtrackPreset || 'none').slice(0, 60),
       colorFilter: (project.colorFilter || 'natural').slice(0, 60),
       language: (project.language || 'id').slice(0, 16),
-      thumbnailImage: (project.thumbnailImage || '').slice(0, 500),
+      thumbnailImage: safeThumb,
       copyrightSafe: Boolean(project.copyrightSafe),
       durationSec: Math.max(1, Math.min(3600, Number(project.durationSec) || 4)),
-      scenes: project.scenes.slice(0, 20),
+      scenes: safeScenes,
       tags: (project.tags || []).slice(0, 30).map((t) => String(t).slice(0, 60)),
       updatedAt: serverTimestamp(),
     };
@@ -264,7 +294,7 @@ export async function upsertWorkflowCloud(wf: FlowWorkflow, uid: string) {
       niche: (wf.niche || '').slice(0, 120),
       language: (wf.language || 'id').slice(0, 16),
       videoCount: Math.max(1, Math.min(20, Math.round(wf.videoCount))),
-      steps: wf.steps.slice(0, 12),
+      steps: stripUndefined(wf.steps.slice(0, 12)),
       lastRunSummary: (wf.lastRunSummary || '').slice(0, 2000),
       status: wf.status,
       updatedAt: serverTimestamp(),
