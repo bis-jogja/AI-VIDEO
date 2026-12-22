@@ -8,6 +8,9 @@ import {
   TransitionType,
   TranslationBundleItem,
   TrendTopicItem,
+  VisualBackdrop,
+  VisualStyle,
+  VoicePreset,
   YouTubeSeoResult,
 } from '../types/studio';
 
@@ -49,6 +52,13 @@ export interface GeneratedStoryboard {
   scenes: Array<{
     headline: string;
     subtitle: string;
+    narration: string;
+    visualSearchQuery: string;
+    visualPrompt: string;
+    visualBackdrop: VisualBackdrop;
+    bgColorA: string;
+    bgColorB: string;
+    accentColor: string;
     durationSec: number;
     mediaIndex: number;
     textAnimation: TextAnimation;
@@ -82,8 +92,25 @@ export function generateStoryboard(params: {
   sceneCount: number;
   tone: string;
   aspectRatio: AspectRatio;
+  visualStyle?: VisualStyle;
 }) {
   return postJson<GeneratedStoryboard>('/api/ai/storyboard', params);
+}
+
+export function generateVoiceOverAi(params: {
+  text: string;
+  voice: Exclude<VoicePreset, 'none'>;
+  style?: string;
+  language: LanguageCode;
+}) {
+  return postJson<{ audioDataUrl: string; mimeType: string; voice: string }>('/api/ai/voiceover', params);
+}
+
+export function fetchSceneVisualImage(query: string) {
+  return postJson<{ imageUrl: string | null; originalUrl?: string; sourceTitle?: string }>(
+    '/api/media/scene-image',
+    { query }
+  );
 }
 
 export function generateBatchVideos(params: {

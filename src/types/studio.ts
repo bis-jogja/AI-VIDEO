@@ -22,6 +22,25 @@ export type TransitionType =
 export type TransitionEasing = 'smooth' | 'snappy' | 'dramatic';
 export type ParticleEffect = 'none' | 'orbs' | 'confetti' | 'rays' | 'rain' | 'grain';
 export type MotionPreset = 'ken-burns' | 'pan-right' | 'pan-left' | 'pulse' | 'shake' | 'static';
+export type VisualStyle =
+  | 'ghibli'
+  | 'anime'
+  | 'cartoon-3d'
+  | 'realistic'
+  | 'illustration-2d'
+  | 'nusantara-fantasy'
+  | 'claymation'
+  | 'standard';
+export type VoicePreset = 'none' | 'Kore' | 'Charon' | 'Puck' | 'Zephyr' | 'Fenrir';
+export type VisualBackdrop =
+  | 'cave-desert'
+  | 'mountain-sky'
+  | 'nature-forest'
+  | 'ocean-horizon'
+  | 'city-night'
+  | 'historic-ruins'
+  | 'spiritual-light'
+  | 'cozy-room';
 export type SocialPlatform =
   | 'YouTube'
   | 'YouTube Shorts'
@@ -54,6 +73,13 @@ export interface SceneItem {
   keyframeScaleEnd: number;
   keyframeYOffset: number;
   stickerLabel: string;
+  narration?: string;
+  voiceOverUrl?: string;
+  voicePreset?: VoicePreset;
+  visualStyle?: VisualStyle;
+  visualBackdrop?: VisualBackdrop;
+  visualPrompt?: string;
+  visualSearchQuery?: string;
 }
 
 export interface StudioProject {
@@ -73,6 +99,9 @@ export interface StudioProject {
   durationSec: number;
   scenes: SceneItem[];
   tags: string[];
+  visualStyle?: VisualStyle;
+  voicePreset?: VoicePreset;
+  voiceVolume?: number;
   updatedAtIso?: string;
 }
 

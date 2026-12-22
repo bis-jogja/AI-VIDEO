@@ -6,6 +6,8 @@ import {
   Globe,
   Image as ImageIcon,
   Loader2,
+  Mic,
+  Palette,
   Sparkles,
   Wand2,
 } from 'lucide-react';
@@ -19,18 +21,43 @@ import {
   TextAnimation,
   TransitionType,
   TranslationBundleItem,
+  VisualStyle,
+  VoicePreset,
 } from '../types/studio';
 import {
   GeneratedStoryboard,
+  fetchSceneVisualImage,
   generateStoryboard,
+  generateVoiceOverAi,
   translateContentBundle,
 } from '../lib/api';
+import { VISUAL_STYLES, VOICE_PRESETS, getVoicePresetMeta } from '../lib/visualStyles';
 import { LANGUAGE_OPTIONS } from '../lib/i18n';
 import { createDefaultScene } from '../lib/defaultData';
 import { makeSafeId } from '../lib/firebase';
 import { AudioCleanerPanel } from './AudioCleanerPanel';
 import { AutoSubtitlePanel } from './AutoSubtitlePanel';
 import { Particle3DStudioPanel } from './Particle3DStudioPanel';
+
+function measureAudioDurationSec(dataUrl: string, fallbackSec = 4): Promise<number> {
+  return new Promise((resolve) => {
+    const audio = new Audio();
+    const timer = window.setTimeout(() => {
+      audio.src = '';
+      resolve(fallbackSec);
+    }, 4500);
+    audio.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallbackSec;
+      resolve(dur);
+    };
+    audio.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(fallbackSec);
+    };
+    audio.src = dataUrl;
+  });
+}
 
 interface AiStudioViewProps {
   language: LanguageCode;
@@ -94,14 +121,22 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
 }) => {
   const [tab, setTab] = useState<'storyboard' | 'particles' | 'subtitles' | 'audio' | 'thumbnail' | 'motion' | 'translate'>('storyboard');
 
-  // Storyboard state
-  const [topic, setTopic] = useState('5 Kebiasaan Pagi Kreator Sukses di Indonesia');
+  // Storyboard / 1-click creator state
+  const [topic, setTopic] = useState('Kisah Ashabul Kahfi: Pemuda Beriman di Dalam Gua');
   const [sceneCount, setSceneCount] = useState(5);
-  const [tone, setTone] = useState('informatif, hangat, dan tajam');
+  const [tone, setTone] = useState('hangat, sinematik, dan menyentuh hati');
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
+  const [visualStyle, setVisualStyle] = useState<VisualStyle>('ghibli');
+  const [voicePreset, setVoicePreset] = useState<VoicePreset>('Kore');
   const [sbLoading, setSbLoading] = useState(false);
+  const [oneClickRunning, setOneClickRunning] = useState(false);
+  const [oneClickStatus, setOneClickStatus] = useState('');
+  const [oneClickWarning, setOneClickWarning] = useState('');
   const [sbError, setSbError] = useState('');
   const [storyboard, setStoryboard] = useState<GeneratedStoryboard | null>(null);
+  const [previewImages, setPreviewImages] = useState<Record<number, string>>({});
+  const [previewAudios, setPreviewAudios] = useState<Record<number, string>>({});
+  const [copiedPromptIdx, setCopiedPromptIdx] = useState<number | null>(null);
 
   // Thumbnail Composer state
   const [thumbHeadline, setThumbHeadline] = useState('RAHASIA RETENSINYA!');
@@ -210,11 +245,14 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
     img.src = thumbMediaUrl;
   }, [tab, thumbHeadline, thumbSub, thumbMediaUrl, thumbAccent, thumbAlign]);
 
-  const handleGenerateStoryboard = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleGenerateStoryboard = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!topic.trim()) return;
     setSbLoading(true);
     setSbError('');
+    setOneClickWarning('');
+    setPreviewImages({});
+    setPreviewAudios({});
     try {
       const res = await generateStoryboard({
         topic: topic.trim(),
@@ -222,6 +260,7 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
         sceneCount,
         tone,
         aspectRatio,
+        visualStyle,
       });
       setStoryboard(res);
     } catch (err) {
@@ -231,44 +270,157 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
     }
   };
 
-  const handleSendStoryboardToEditor = () => {
-    if (!storyboard) return;
-    const scenes = storyboard.scenes.map((s, idx) => {
-      const media = STUDIO_MEDIA[Math.abs(s.mediaIndex ?? idx) % STUDIO_MEDIA.length];
-      return createDefaultScene({
+  const buildAndEnrichProject = async (sb: GeneratedStoryboard): Promise<{ project: StudioProject; warnings: string[] }> => {
+    const warnings: string[] = [];
+    const total = sb.scenes.length;
+    const voiceMeta = getVoicePresetMeta(voicePreset);
+    const enrichedScenes = new Array<ReturnType<typeof createDefaultScene>>(total);
+    const imgMap: Record<number, string> = {};
+    const audioMap: Record<number, string> = {};
+
+    // Process 2 scenes at a time to stay fast while respecting rate limits
+    const processScene = async (idx: number) => {
+      const s = sb.scenes[idx];
+      setOneClickStatus(`Mencari visual & membuat suara adegan ${idx + 1}/${total}...`);
+
+      const [imgOutcome, voOutcome] = await Promise.allSettled([
+        s.visualSearchQuery ? fetchSceneVisualImage(s.visualSearchQuery) : Promise.resolve({ imageUrl: null }),
+        voicePreset !== 'none'
+          ? generateVoiceOverAi({
+              text: (s.narration || s.subtitle || s.headline).slice(0, 600),
+              voice: voicePreset,
+              style: voiceMeta.stylePrompt,
+              language,
+            })
+          : Promise.resolve(null),
+      ]);
+
+      let matchedUrl = '';
+      if (imgOutcome.status === 'fulfilled' && imgOutcome.value?.imageUrl) {
+        matchedUrl = imgOutcome.value.imageUrl;
+        imgMap[idx] = matchedUrl;
+      }
+
+      let voiceOverUrl = '';
+      let durationSec = Math.max(4, Math.min(20, s.durationSec || 6));
+      if (voOutcome.status === 'fulfilled' && voOutcome.value?.audioDataUrl) {
+        voiceOverUrl = voOutcome.value.audioDataUrl;
+        audioMap[idx] = voiceOverUrl;
+        const measured = await measureAudioDurationSec(voiceOverUrl, durationSec);
+        durationSec = Math.max(durationSec, Math.min(25, Math.ceil(measured + 0.6)));
+      } else if (voOutcome.status === 'rejected' && voicePreset !== 'none') {
+        const msg = voOutcome.reason instanceof Error ? voOutcome.reason.message : 'gagal';
+        if (!warnings.some((w) => w.includes('Voice-over'))) {
+          warnings.push(`Voice-over sebagian dilewati (${msg}). Anda bisa membuat ulang per adegan di tab Audio Editor.`);
+        }
+      }
+
+      const usePhoto = Boolean(matchedUrl);
+      enrichedScenes[idx] = createDefaultScene({
         id: makeSafeId('scn'),
         headline: s.headline.slice(0, 120),
-        subtitle: s.subtitle.slice(0, 220),
-        durationSec: Math.max(2, Math.min(15, s.durationSec || 4)),
-        bgImage: media.url,
-        accentColor: media.accent,
+        subtitle: s.subtitle.slice(0, 240),
+        narration: (s.narration || s.subtitle).slice(0, 700),
+        voiceOverUrl: voiceOverUrl || undefined,
+        voicePreset,
+        visualStyle,
+        visualBackdrop: s.visualBackdrop || 'nature-forest',
+        visualPrompt: s.visualPrompt || '',
+        visualSearchQuery: s.visualSearchQuery || '',
+        bgType: usePhoto ? 'image' : 'gradient',
+        bgImage: matchedUrl,
+        bgColorA: s.bgColorA || '#10243d',
+        bgColorB: s.bgColorB || '#264653',
+        accentColor: s.accentColor || '#f59e0b',
+        durationSec,
         textAnimation: s.textAnimation,
         transition: s.transition,
         effect: s.effect,
         motion: s.motion,
         stickerLabel: (s.stickerLabel || '').slice(0, 24),
       });
-    });
+    };
 
+    for (let i = 0; i < total; i += 2) {
+      const batch = [processScene(i)];
+      if (i + 1 < total) batch.push(processScene(i + 1));
+      await Promise.all(batch);
+    }
+
+    setPreviewImages((prev) => ({ ...prev, ...imgMap }));
+    setPreviewAudios((prev) => ({ ...prev, ...audioMap }));
+
+    const firstPhoto = enrichedScenes.find((sc) => sc.bgImage)?.bgImage || '';
     const project: StudioProject = {
       id: makeSafeId('proj'),
       ownerId,
-      title: storyboard.title.slice(0, 140),
-      description: storyboard.description.slice(0, 1400),
+      title: sb.title.slice(0, 140),
+      description: sb.description.slice(0, 1400),
       aspectRatio,
       resolution: '1080p',
       fps: 30,
       status: 'ready',
       soundtrackPreset: 'ambient-pad',
-      colorFilter: 'warm-cinema',
+      colorFilter: visualStyle === 'realistic' ? 'natural' : visualStyle === 'ghibli' ? 'warm-cinema' : 'natural',
+      visualStyle,
+      voicePreset,
+      voiceVolume: 1,
       language,
-      thumbnailImage: scenes[0]?.bgImage || STUDIO_MEDIA[0].url,
+      thumbnailImage: firstPhoto,
       copyrightSafe: true,
-      durationSec: scenes.reduce((sum, s) => sum + s.durationSec, 0),
-      scenes,
-      tags: (storyboard.tags || []).slice(0, 15),
+      durationSec: Math.round(enrichedScenes.reduce((sum, s) => sum + s.durationSec, 0)),
+      scenes: enrichedScenes,
+      tags: (sb.tags || []).slice(0, 15),
     };
-    onSendProjectToEditor(project);
+
+    return { project, warnings };
+  };
+
+  const handleOneClickCreateVideo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!topic.trim() || oneClickRunning) return;
+    setOneClickRunning(true);
+    setSbError('');
+    setOneClickWarning('');
+    setOneClickStatus('Menyusun naskah & alur visual sesuai topik...');
+    try {
+      const sb = await generateStoryboard({
+        topic: topic.trim(),
+        language,
+        sceneCount,
+        tone,
+        aspectRatio,
+        visualStyle,
+      });
+      setStoryboard(sb);
+
+      const { project, warnings } = await buildAndEnrichProject(sb);
+      if (warnings.length > 0) setOneClickWarning(warnings.join(' '));
+      setOneClickStatus('Video siap! Membuka Editor Video...');
+      onSendProjectToEditor(project);
+    } catch (err) {
+      setSbError(err instanceof Error ? err.message : 'Gagal membuat video otomatis.');
+    } finally {
+      setOneClickRunning(false);
+      setOneClickStatus('');
+    }
+  };
+
+  const handleSendStoryboardToEditor = async () => {
+    if (!storyboard || oneClickRunning) return;
+    setOneClickRunning(true);
+    setSbError('');
+    setOneClickWarning('');
+    try {
+      const { project, warnings } = await buildAndEnrichProject(storyboard);
+      if (warnings.length > 0) setOneClickWarning(warnings.join(' '));
+      onSendProjectToEditor(project);
+    } catch (err) {
+      setSbError(err instanceof Error ? err.message : 'Gagal menyiapkan visual & voice-over.');
+    } finally {
+      setOneClickRunning(false);
+      setOneClickStatus('');
+    }
   };
 
   const handleDownloadThumb = () => {
@@ -347,23 +499,81 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
       {tab === 'storyboard' && (
         <div className="grid lg:grid-cols-12 gap-6 items-start">
           <form
-            onSubmit={handleGenerateStoryboard}
+            onSubmit={handleOneClickCreateVideo}
             className="lg:col-span-5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl p-5 space-y-4"
           >
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Sutradara Storyboard AI
-            </h2>
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Pembuat Video AI 1 Klik
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Otomatis menyusun naskah, mencari visual sesuai topik, memilih gaya animasi, dan mengisi suara Voice-Over AI dalam 1 kali klik.
+              </p>
+            </div>
 
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Topik Video
+                Cerita / Topik Video
               </label>
               <textarea
                 rows={3}
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
+                placeholder="Contoh: Kisah Ashabul Kahfi, Sejarah Majapahit, Tutorial Kopi Susu..."
                 className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
               />
+            </div>
+
+            <div className="space-y-2">
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+                <Palette className="w-3.5 h-3.5 text-indigo-500" />
+                Gaya Animasi &amp; Visual
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {VISUAL_STYLES.map((st) => {
+                  const selected = visualStyle === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setVisualStyle(st.id)}
+                      className={`text-left px-2.5 py-2 rounded-lg border transition-colors ${
+                        selected
+                          ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/40'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className={`w-3 h-3 rounded-full bg-gradient-to-br ${st.accentGradient} shrink-0`} />
+                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {st.label}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
+                        {st.shortDesc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+                <Mic className="w-3.5 h-3.5 text-indigo-500" />
+                Suara Voice-Over AI
+              </label>
+              <select
+                value={voicePreset}
+                onChange={(e) => setVoicePreset(e.target.value as VoicePreset)}
+                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              >
+                {VOICE_PRESETS.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label} — {v.desc}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -411,14 +621,36 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={sbLoading}
-              className="w-full py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-medium inline-flex items-center justify-center gap-2"
-            >
-              {sbLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-              {sbLoading ? 'Menyusun Storyboard...' : 'Buat Storyboard'}
-            </button>
+            <div className="space-y-2 pt-1">
+              <button
+                type="submit"
+                disabled={oneClickRunning || sbLoading}
+                className="w-full py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+              >
+                {oneClickRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                {oneClickRunning ? oneClickStatus || 'Membuat Video...' : 'Buat Video Lengkap (1 Klik)'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleGenerateStoryboard()}
+                disabled={oneClickRunning || sbLoading}
+                className="w-full py-2 px-4 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-slate-800 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-2"
+              >
+                {sbLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
+                {sbLoading ? 'Menyusun Storyboard...' : 'Tinjau Storyboard Saja'}
+              </button>
+            </div>
+
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              Gratis penuh: visual memakai foto domain publik yang cocok dengan topik (Wikimedia Commons) + latar ilustrasi bergaya animasi pilihan Anda, dan suara memakai AI Voice-Over TTS.
+            </p>
+
+            {oneClickWarning && (
+              <div className="rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/35 p-3 text-xs text-amber-900 dark:text-amber-200">
+                {oneClickWarning}
+              </div>
+            )}
 
             {sbError && (
               <div className="rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/35 p-3 space-y-2 text-xs text-amber-900 dark:text-amber-200">
@@ -437,10 +669,13 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
 
           <div className="lg:col-span-7 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl p-5 space-y-4">
             {!storyboard ? (
-              <div className="py-12 text-center space-y-2">
-                <Sparkles className="w-6 h-6 text-slate-400 mx-auto" />
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Hasil storyboard multi-adegan akan muncul di sini dan siap dikirim langsung ke timeline Editor Video.
+              <div className="py-16 text-center space-y-2.5">
+                <Sparkles className="w-7 h-7 text-indigo-500 mx-auto" />
+                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                  Siap Membuat Video Bersuara dalam 1 Klik
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+                  Tulis cerita atau topik, pilih gaya animasi (seperti Ghibli Studio, Realistis, Kartun 3D, atau Anime), pilih suara narator AI, lalu klik <strong>Buat Video Lengkap (1 Klik)</strong>.
                 </p>
               </div>
             ) : (
@@ -456,34 +691,78 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={handleSendStoryboardToEditor}
-                    className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                    disabled={oneClickRunning}
+                    onClick={() => void handleSendStoryboardToEditor()}
+                    className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
-                    Kirim ke Editor
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    {oneClickRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
+                    {oneClickRunning ? oneClickStatus || 'Menyiapkan...' : 'Lengkapi Visual & Suara ke Editor'}
                   </button>
                 </div>
 
                 <div className="space-y-3">
-                  {storyboard.scenes.map((sc, idx) => (
-                    <div
-                      key={idx}
-                      className="flex gap-4 pb-3 border-b border-slate-100 dark:border-slate-800 last:border-0"
-                    >
-                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 w-10 shrink-0 pt-0.5">
-                        0{idx + 1} · {sc.durationSec}d
-                      </span>
-                      <div className="space-y-1 flex-1">
-                        <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          {sc.headline}
-                        </p>
-                        <p className="text-xs text-slate-600 dark:text-slate-400">{sc.subtitle}</p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-500">
-                          Animasi: {sc.textAnimation} · Transisi: {sc.transition} · Gerak: {sc.motion}
-                        </p>
+                  {storyboard.scenes.map((sc, idx) => {
+                    const matchedImg = previewImages[idx];
+                    const audioUrl = previewAudios[idx];
+                    return (
+                      <div
+                        key={idx}
+                        className="flex gap-3 pb-3 border-b border-slate-100 dark:border-slate-800 last:border-0"
+                      >
+                        <div className="w-20 shrink-0 space-y-1">
+                          {matchedImg ? (
+                            <img
+                              src={matchedImg}
+                              alt={sc.headline}
+                              className="w-20 h-14 rounded-md object-cover border border-slate-200 dark:border-slate-700"
+                            />
+                          ) : (
+                            <div
+                              className="w-20 h-14 rounded-md border border-slate-200 dark:border-slate-700 flex items-center justify-center text-[10px] font-mono text-white"
+                              style={{
+                                background: `linear-gradient(135deg, ${sc.bgColorA || '#10243d'}, ${sc.bgColorB || '#264653'})`,
+                              }}
+                            >
+                              0{idx + 1}
+                            </div>
+                          )}
+                          <span className="block text-[10px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                            0{idx + 1} · {sc.durationSec}d
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5 flex-1 min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {sc.headline}
+                          </p>
+                          <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {sc.narration || sc.subtitle}
+                          </p>
+                          {audioUrl && (
+                            <audio controls src={audioUrl} className="w-full h-8" />
+                          )}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span>Latar: {sc.visualBackdrop || 'otomatis'}</span>
+                            <span>Transisi: {sc.transition}</span>
+                            {sc.visualPrompt && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(sc.visualPrompt);
+                                  setCopiedPromptIdx(idx);
+                                  window.setTimeout(() => setCopiedPromptIdx(null), 1600);
+                                }}
+                                className="inline-flex items-center gap-1 text-indigo-600 dark:text-indigo-400 hover:underline"
+                              >
+                                <Copy className="w-3 h-3" />
+                                {copiedPromptIdx === idx ? 'Prompt disalin' : 'Salin prompt visual'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <p className="text-xs text-emerald-700 dark:text-emerald-400 pt-1">

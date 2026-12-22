@@ -5,11 +5,14 @@ import {
   Download,
   LayoutTemplate,
   Loader2,
+  Mic,
   Pause,
   Play,
   Plus,
   Save,
   Scissors,
+  Search,
+  Sparkles,
   Trash2,
   Upload,
   Volume2,
@@ -29,20 +32,56 @@ import {
   StudioProject,
   TextAnimation,
   TransitionType,
+  VisualBackdrop,
+  VisualStyle,
+  VoicePreset,
 } from '../types/studio';
 import { getResolutionDimensions, renderSceneFrame } from '../lib/canvasRenderer';
-import { sharedAudioEngine } from '../lib/audioEngine';
+import { scheduleSoundtrackOnContext, sharedAudioEngine } from '../lib/audioEngine';
 import { createDefaultScene } from '../lib/defaultData';
 import { TranslationStrings } from '../lib/i18n';
 import { makeSafeId } from '../lib/firebase';
 import { IntroTemplatesSection } from './IntroTemplatesSection';
 import { TransitionsPanel } from './TransitionsPanel';
 import { analyzeSceneTransitions } from '../lib/sceneTransitionDetector';
+import { VISUAL_STYLES, VOICE_PRESETS, getVoicePresetMeta } from '../lib/visualStyles';
 import {
   AutoTransitionMood,
   AutoTransitionSuggestion,
   detectAutoTransitionsAi,
+  fetchSceneVisualImage,
+  generateVoiceOverAi,
 } from '../lib/api';
+
+const BACKDROP_OPTIONS: Array<{ id: VisualBackdrop; label: string }> = [
+  { id: 'cave-desert', label: 'Gua & Gurun Senja' },
+  { id: 'historic-ruins', label: 'Reruntuhan Sejarah' },
+  { id: 'spiritual-light', label: 'Cahaya Spiritual' },
+  { id: 'nature-forest', label: 'Hutan & Padang Hijau' },
+  { id: 'ocean-horizon', label: 'Lautan & Cakrawala' },
+  { id: 'city-night', label: 'Kota Malam' },
+  { id: 'mountain-sky', label: 'Pegunungan & Awan' },
+  { id: 'cozy-room', label: 'Ruangan Hangat' },
+];
+
+function measureWavDurationSec(dataUrl: string, fallbackSec = 4): Promise<number> {
+  return new Promise((resolve) => {
+    const audio = new Audio();
+    const timer = window.setTimeout(() => {
+      audio.src = '';
+      resolve(fallbackSec);
+    }, 4500);
+    audio.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      resolve(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallbackSec);
+    };
+    audio.onerror = () => {
+      window.clearTimeout(timer);
+      resolve(fallbackSec);
+    };
+    audio.src = dataUrl;
+  });
+}
 
 interface VideoEditorViewProps {
   t: TranslationStrings;
@@ -96,11 +135,19 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
   const [autoTransitionError, setAutoTransitionError] = useState('');
   const [autoTransitionSummary, setAutoTransitionSummary] = useState('');
   const [autoTransitionSuggestions, setAutoTransitionSuggestions] = useState<AutoTransitionSuggestion[]>([]);
+  const [voiceVolume, setVoiceVolume] = useState<number>(project.voiceVolume ?? 1);
+  const [voBusy, setVoBusy] = useState(false);
+  const [voStatus, setVoStatus] = useState('');
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const rafRef = useRef<number | null>(null);
   const lastFrameRef = useRef<number>(0);
+  const voAudioRef = useRef<HTMLAudioElement | null>(null);
+  const lastVoSceneIdRef = useRef<string>('');
+  const lastVoTimeRef = useRef<number>(0);
 
   const totalDuration = useMemo(
     () => Math.max(1, project.scenes.reduce((sum, s) => sum + Math.max(1, s.durationSec / (s.speed || 1)), 0)),
@@ -134,12 +181,19 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
     }
   }, [project.id, project.scenes, activeSceneId]);
 
-  // Clear AI transition suggestions when switching projects
+  // Clear AI transition suggestions and sync voice volume when switching projects
   useEffect(() => {
     setAutoTransitionSuggestions([]);
     setAutoTransitionSummary('');
     setAutoTransitionError('');
-  }, [project.id]);
+    setVoiceVolume(project.voiceVolume ?? 1);
+    setVoStatus('');
+    if (voAudioRef.current) {
+      voAudioRef.current.pause();
+      voAudioRef.current = null;
+    }
+    lastVoSceneIdRef.current = '';
+  }, [project.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Locate scene & local progress from playhead time
   const getSceneAtTime = (sec: number) => {
@@ -312,6 +366,181 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
     };
   }, [isPlaying, totalDuration, project.soundtrackPreset, muted]);
 
+  // Sync AI voice-over WAV playback with playhead & duck background music while speaking
+  useEffect(() => {
+    const stopVo = () => {
+      if (voAudioRef.current) {
+        voAudioRef.current.pause();
+        voAudioRef.current.onended = null;
+        voAudioRef.current = null;
+      }
+      lastVoSceneIdRef.current = '';
+    };
+
+    if (!isPlaying || muted) {
+      stopVo();
+      if (isPlaying && !muted) {
+        sharedAudioEngine.setVolume(0.22);
+      }
+      return;
+    }
+
+    const current = getSceneAtTime(playheadSec);
+    const looped = playheadSec < lastVoTimeRef.current - 0.8;
+    lastVoTimeRef.current = playheadSec;
+
+    if (!current.scene) {
+      stopVo();
+      return;
+    }
+
+    const voUrl = current.scene.voiceOverUrl;
+    if (!voUrl) {
+      stopVo();
+      sharedAudioEngine.setVolume(0.22);
+      return;
+    }
+
+    if (looped || lastVoSceneIdRef.current !== current.scene.id) {
+      stopVo();
+      const audio = new Audio(voUrl);
+      audio.volume = Math.max(0, Math.min(1, voiceVolume));
+      const sceneStart = getSceneStartTime(current.index);
+      const offsetSec = Math.max(0, playheadSec - sceneStart);
+      if (offsetSec > 0.25) {
+        audio.currentTime = offsetSec;
+      }
+      sharedAudioEngine.setVolume(0.07);
+      audio.onended = () => {
+        sharedAudioEngine.setVolume(0.22);
+      };
+      voAudioRef.current = audio;
+      lastVoSceneIdRef.current = current.scene.id;
+      void audio.play().catch(() => {
+        sharedAudioEngine.setVolume(0.22);
+      });
+    } else if (voAudioRef.current) {
+      voAudioRef.current.volume = Math.max(0, Math.min(1, voiceVolume));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlaying, playheadSec, muted, voiceVolume, project.scenes]);
+
+  // Ensure voice-over audio stops when editor unmounts
+  useEffect(() => {
+    return () => {
+      if (voAudioRef.current) {
+        voAudioRef.current.pause();
+        voAudioRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleFindTopicImage = async () => {
+    if (!activeScene || mediaBusy) return;
+    const query = (activeScene.visualSearchQuery || activeScene.headline || project.title).trim();
+    if (!query) return;
+    setMediaBusy(true);
+    setVoStatus('Mencari foto sesuai topik...');
+    try {
+      const res = await fetchSceneVisualImage(query);
+      if (res.imageUrl) {
+        const cached = new Image();
+        cached.crossOrigin = 'anonymous';
+        cached.src = res.imageUrl;
+        imageCacheRef.current.set(res.imageUrl, cached);
+        updateActiveScene({ bgType: 'image', bgImage: res.imageUrl });
+        setVoStatus(`Visual ditemukan${res.sourceTitle ? `: ${res.sourceTitle}` : ''}`);
+      } else {
+        setVoStatus('Tidak ada foto cocok ditemukan; memakai latar ilustrasi bergaya.');
+        updateActiveScene({ bgType: 'gradient', bgImage: '' });
+      }
+    } catch (err) {
+      setVoStatus(err instanceof Error ? err.message : 'Gagal mencari foto.');
+    } finally {
+      setMediaBusy(false);
+    }
+  };
+
+  const handleGenerateVoiceForScene = async (scene: SceneItem, preset: VoicePreset): Promise<Partial<SceneItem> | null> => {
+    if (preset === 'none') {
+      return { voiceOverUrl: undefined, voicePreset: 'none' };
+    }
+    const text = (scene.narration || scene.subtitle || scene.headline).trim();
+    if (!text) return null;
+    const meta = getVoicePresetMeta(preset);
+    const res = await generateVoiceOverAi({
+      text: text.slice(0, 650),
+      voice: preset,
+      style: meta.stylePrompt,
+      language,
+    });
+    const measured = await measureWavDurationSec(res.audioDataUrl, scene.durationSec);
+    return {
+      voiceOverUrl: res.audioDataUrl,
+      voicePreset: preset,
+      durationSec: Math.max(scene.durationSec, Math.min(25, Math.ceil(measured + 0.6))),
+    };
+  };
+
+  const handleGenerateActiveVoiceOver = async () => {
+    if (!activeScene || voBusy) return;
+    const preset = project.voicePreset || activeScene.voicePreset || 'Kore';
+    setVoBusy(true);
+    setVoStatus('Membuat suara Voice-Over AI...');
+    try {
+      const patch = await handleGenerateVoiceForScene(activeScene, preset);
+      if (patch) {
+        updateActiveScene(patch);
+        setVoStatus(preset === 'none' ? 'Voice-over dimatikan.' : 'Voice-over adegan berhasil dibuat!');
+      }
+    } catch (err) {
+      setVoStatus(err instanceof Error ? err.message : 'Gagal membuat suara AI.');
+    } finally {
+      setVoBusy(false);
+    }
+  };
+
+  const handleGenerateAllVoiceOvers = async () => {
+    if (voBusy) return;
+    const preset = project.voicePreset && project.voicePreset !== 'none' ? project.voicePreset : 'Kore';
+    setVoBusy(true);
+    let updatedCount = 0;
+    const nextScenes = [...project.scenes];
+    try {
+      for (let i = 0; i < nextScenes.length; i++) {
+        setVoStatus(`Membuat suara adegan ${i + 1}/${nextScenes.length}...`);
+        const patch = await handleGenerateVoiceForScene(nextScenes[i], preset);
+        if (patch) {
+          nextScenes[i] = { ...nextScenes[i], ...patch };
+          updatedCount += 1;
+        }
+      }
+      onChangeProject({
+        ...project,
+        voicePreset: preset,
+        scenes: nextScenes,
+        durationSec: Math.round(
+          nextScenes.reduce((sum, s) => sum + Math.max(1, s.durationSec / (s.speed || 1)), 0)
+        ),
+      });
+      setVoStatus(`Voice-over selesai untuk ${updatedCount}/${nextScenes.length} adegan!`);
+    } catch (err) {
+      if (updatedCount > 0) {
+        onChangeProject({
+          ...project,
+          voicePreset: preset,
+          scenes: nextScenes,
+          durationSec: Math.round(
+            nextScenes.reduce((sum, s) => sum + Math.max(1, s.durationSec / (s.speed || 1)), 0)
+          ),
+        });
+      }
+      setVoStatus(err instanceof Error ? err.message : 'Sebagian voice-over gagal dibuat.');
+    } finally {
+      setVoBusy(false);
+    }
+  };
+
   const updateActiveScene = (patch: Partial<SceneItem>) => {
     if (!activeScene) return;
     const nextScenes = project.scenes.map((s) => (s.id === activeScene.id ? { ...s, ...patch } : s));
@@ -482,6 +711,7 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
     setExportProgress(0);
     setExportMessage('');
 
+    let exportAudioCtx: AudioContext | null = null;
     try {
       const dims = getResolutionDimensions(project.aspectRatio, project.resolution);
       const exportCanvas = document.createElement('canvas');
@@ -511,10 +741,57 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
       );
 
       const stream = exportCanvas.captureStream(project.fps);
-      if (project.soundtrackPreset !== 'none') {
-        sharedAudioEngine.start(project.soundtrackPreset, 0.22);
-        const audioTrack = sharedAudioEngine.getStreamTrack();
-        if (audioTrack) stream.addTrack(audioTrack);
+
+      // Mix background music + all scene AI voice-over WAVs into a single synchronized audio track
+      const hasAnyVo = project.scenes.some((sc) => Boolean(sc.voiceOverUrl));
+      const hasMusic = project.soundtrackPreset !== 'none';
+      if (hasAnyVo || hasMusic) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        exportAudioCtx = new AudioCtx();
+        if (exportAudioCtx.state === 'suspended') {
+          await exportAudioCtx.resume();
+        }
+        const mixDest = exportAudioCtx.createMediaStreamDestination();
+
+        // Schedule procedural background music (ducked lower if voice-over exists)
+        if (hasMusic) {
+          scheduleSoundtrackOnContext(
+            exportAudioCtx,
+            mixDest,
+            project.soundtrackPreset,
+            totalDuration,
+            hasAnyVo ? 0.08 : 0.22
+          );
+        }
+
+        // Decode and schedule every scene's voice-over at its exact timeline start
+        if (hasAnyVo) {
+          const voGain = exportAudioCtx.createGain();
+          voGain.gain.value = Math.max(0, Math.min(1.2, voiceVolume));
+          voGain.connect(mixDest);
+
+          const baseTime = exportAudioCtx.currentTime + 0.04;
+          for (let i = 0; i < project.scenes.length; i++) {
+            const sc = project.scenes[i];
+            if (!sc.voiceOverUrl) continue;
+            try {
+              const resp = await fetch(sc.voiceOverUrl);
+              const arrBuf = await resp.arrayBuffer();
+              const decoded = await exportAudioCtx.decodeAudioData(arrBuf);
+              const src = exportAudioCtx.createBufferSource();
+              src.buffer = decoded;
+              src.connect(voGain);
+              src.start(baseTime + getSceneStartTime(i));
+            } catch {
+              // skip invalid clip without failing export
+            }
+          }
+        }
+
+        const mixedTrack = mixDest.stream.getAudioTracks()[0];
+        if (mixedTrack) stream.addTrack(mixedTrack);
       }
 
       const preferredTypes = [
@@ -592,12 +869,17 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
       window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 4000);
 
       setExportMessage(
-        `Video ${project.resolution} (${dims.width}×${dims.height}, ${ext.toUpperCase()}) tanpa tanda air selesai diunduh.`
+        `Video ${project.resolution} (${dims.width}×${dims.height}, ${ext.toUpperCase()}) ${
+          hasAnyVo ? 'lengkap dengan Voice-Over AI ' : ''
+        }tanpa tanda air selesai diunduh.`
       );
     } catch (err) {
       sharedAudioEngine.stop();
       setExportMessage(err instanceof Error ? err.message : 'Gagal mengekspor video.');
     } finally {
+      if (exportAudioCtx) {
+        await exportAudioCtx.close().catch(() => {});
+      }
       setIsExporting(false);
       setExportProgress(0);
     }
@@ -829,18 +1111,24 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
                         : 'border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600'
                     }`}
                   >
-                    <div className="h-16 bg-slate-900 relative overflow-hidden">
+                    <div
+                      className="h-16 relative overflow-hidden"
+                      style={{
+                        background: `linear-gradient(135deg, ${sc.bgColorA || '#0f172a'}, ${sc.bgColorB || '#1e293b'})`,
+                      }}
+                    >
                       {sc.bgImage && sc.bgType !== 'gradient' && (
                         <img
                           src={sc.bgImage}
                           alt={sc.headline}
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover opacity-80"
+                          className="w-full h-full object-cover opacity-85"
                         />
                       )}
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 to-transparent" />
-                      <span className="absolute bottom-1 left-2 text-[11px] font-mono tabular-nums text-white">
+                      <span className="absolute bottom-1 left-2 text-[11px] font-mono tabular-nums text-white inline-flex items-center gap-1">
                         #{idx + 1} · {sc.durationSec}d
+                        {sc.voiceOverUrl && <Mic className="w-3 h-3 text-emerald-300" />}
                       </span>
                     </div>
                     <div className="p-2">
@@ -937,6 +1225,101 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
                     className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 tabular-nums"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Narasi Voice-Over Adegan
+                </label>
+                <textarea
+                  rows={2}
+                  value={activeScene.narration ?? activeScene.subtitle}
+                  onChange={(e) => updateActiveScene({ narration: e.target.value })}
+                  placeholder="Kalimat yang akan dibacakan oleh suara AI..."
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Gaya Animasi &amp; Visual
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextStyle = activeScene.visualStyle || project.visualStyle || 'ghibli';
+                      onChangeProject({
+                        ...project,
+                        visualStyle: nextStyle,
+                        scenes: project.scenes.map((s) => ({ ...s, visualStyle: nextStyle })),
+                      });
+                    }}
+                    className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline"
+                  >
+                    Terapkan ke semua
+                  </button>
+                </div>
+                <select
+                  value={activeScene.visualStyle || project.visualStyle || 'standard'}
+                  onChange={(e) => updateActiveScene({ visualStyle: e.target.value as VisualStyle })}
+                  className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                >
+                  {VISUAL_STYLES.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Latar Cerita Artistik
+                </label>
+                <div className="flex gap-1.5">
+                  <select
+                    value={activeScene.visualBackdrop || 'nature-forest'}
+                    onChange={(e) =>
+                      updateActiveScene({
+                        visualBackdrop: e.target.value as VisualBackdrop,
+                        bgType: 'gradient',
+                        bgImage: '',
+                      })
+                    }
+                    className="flex-1 px-2.5 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                  >
+                    {BACKDROP_OPTIONS.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={mediaBusy}
+                    onClick={() => void handleFindTopicImage()}
+                    title="Cari foto domain publik yang cocok dengan adegan ini"
+                    className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-60"
+                  >
+                    {mediaBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                    Cari Foto
+                  </button>
+                </div>
+                {activeScene.visualPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(activeScene.visualPrompt || '');
+                      setCopiedPrompt(true);
+                      window.setTimeout(() => setCopiedPrompt(false), 1600);
+                    }}
+                    className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" />
+                    {copiedPrompt ? 'Prompt visual disalin!' : 'Salin prompt visual adegan'}
+                  </button>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -1187,12 +1570,82 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
 
           {inspectorTab === 'audio' && (
             <div className="space-y-4">
+              {/* Voice-Over AI Panel */}
+              <div className="space-y-2.5 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center gap-1.5">
+                  <Mic className="w-3.5 h-3.5 text-indigo-500" />
+                  <label className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Voice-Over AI (Narasi Suara)
+                  </label>
+                </div>
+                <select
+                  value={project.voicePreset || 'Kore'}
+                  onChange={(e) => onChangeProject({ ...project, voicePreset: e.target.value as VoicePreset })}
+                  className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                >
+                  {VOICE_PRESETS.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-slate-600 dark:text-slate-400">
+                    <span>Volume Suara Narator</span>
+                    <span className="tabular-nums">{Math.round(voiceVolume * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1.2}
+                    step={0.05}
+                    value={voiceVolume}
+                    onChange={(e) => {
+                      const vol = Number(e.target.value);
+                      setVoiceVolume(vol);
+                      onChangeProject({ ...project, voiceVolume: vol });
+                    }}
+                    className="w-full accent-indigo-600"
+                  />
+                </div>
+
+                {activeScene?.voiceOverUrl && (
+                  <audio controls src={activeScene.voiceOverUrl} className="w-full h-8" />
+                )}
+
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={voBusy || !activeScene}
+                    onClick={() => void handleGenerateActiveVoiceOver()}
+                    className="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5"
+                  >
+                    {voBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
+                    {activeScene?.voiceOverUrl ? 'Ulangi Suara Adegan Ini' : 'Buat Suara Adegan Ini'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={voBusy}
+                    onClick={() => void handleGenerateAllVoiceOvers()}
+                    className="w-full py-2 px-3 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-slate-800 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Buat Suara Semua Adegan
+                  </button>
+                </div>
+
+                {voStatus && (
+                  <p className="text-[11px] text-indigo-700 dark:text-indigo-300">{voStatus}</p>
+                )}
+              </div>
+
               <div className="space-y-2">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Musik Latar Bebas Hak Cipta
                 </label>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Audio dihasilkan secara matematis di perangkat Anda sehingga orisinal dan aman dari klaim Content ID YouTube saat dimonetisasi.
+                  Audio dihasilkan secara matematis dan otomatis mengecil saat suara narator berbicara.
                 </p>
                 <div className="space-y-1.5 pt-1">
                   {SOUNDTRACKS.map((track) => (

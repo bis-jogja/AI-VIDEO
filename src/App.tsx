@@ -276,6 +276,35 @@ export default function App() {
       setUser(currentUser);
       setAuthReady(true);
       if (currentUser) {
+        const suffix = currentUser.uid.slice(0, 10);
+        const scopeStarterId = (id: string) =>
+          /^(proj_starter_|flow_starter_|sch_demo_|ab_demo_|cmt_demo_)/.test(id) && !id.endsWith(`_${suffix}`)
+            ? `${id.replace(/_[a-zA-Z0-9]{10}$/, '')}_${suffix}`.slice(0, 100)
+            : id;
+
+        setProjects((prev) =>
+          prev.map((p) => ({ ...p, id: scopeStarterId(p.id), ownerId: p.ownerId === 'local' ? currentUser.uid : p.ownerId }))
+        );
+        setActiveProject((curr) => ({
+          ...curr,
+          id: scopeStarterId(curr.id),
+          ownerId: curr.ownerId === 'local' ? currentUser.uid : curr.ownerId,
+        }));
+        setWorkflow((curr) => ({
+          ...curr,
+          id: scopeStarterId(curr.id),
+          ownerId: curr.ownerId === 'local' ? currentUser.uid : curr.ownerId,
+        }));
+        setSchedules((prev) =>
+          prev.map((s) => ({ ...s, id: scopeStarterId(s.id), ownerId: s.ownerId === 'local' ? currentUser.uid : s.ownerId }))
+        );
+        setAbTests((prev) =>
+          prev.map((a) => ({ ...a, id: scopeStarterId(a.id), ownerId: a.ownerId === 'local' ? currentUser.uid : a.ownerId }))
+        );
+        setComments((prev) =>
+          prev.map((c) => ({ ...c, id: scopeStarterId(c.id), ownerId: c.ownerId === 'local' ? currentUser.uid : c.ownerId }))
+        );
+
         void syncUserProfile(
           currentUser.uid,
           currentUser.displayName || 'Kreator',

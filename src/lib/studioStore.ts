@@ -128,6 +128,10 @@ export async function upsertProjectCloud(project: StudioProject, uid: string) {
     const snap = await getDoc(ref);
     const safeScenes = project.scenes.slice(0, 20).map((scene) => {
       const cleaned = stripUndefined({ ...scene });
+      // Never store raw base64 audio blobs in Firestore documents (1MB limit)
+      if (typeof cleaned.voiceOverUrl === 'string' && cleaned.voiceOverUrl.startsWith('data:')) {
+        delete cleaned.voiceOverUrl;
+      }
       // Prevent oversized base64 data URLs from exceeding Firestore's 1MB document limit
       if (typeof cleaned.bgImage === 'string' && cleaned.bgImage.startsWith('data:') && cleaned.bgImage.length > 180_000) {
         cleaned.bgImage = '';

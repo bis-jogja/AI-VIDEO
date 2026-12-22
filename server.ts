@@ -107,15 +107,39 @@ app.post('/api/ai/storyboard', async (req: Request, res: Response) => {
     const sceneCount = Math.min(8, Math.max(3, Number(req.body?.sceneCount) || 5));
     const tone = sanitizeString(req.body?.tone, 100, 'edukatif dan sinematik');
     const aspectRatio = sanitizeString(req.body?.aspectRatio, 10, '16:9');
+    const visualStyle = sanitizeString(req.body?.visualStyle, 40, 'ghibli');
 
     if (!topic) {
       res.status(400).json({ error: 'Topik video wajib diisi.' });
       return;
     }
 
+    const styleHints: Record<string, string> = {
+      ghibli: 'Studio Ghibli hand-painted watercolor anime style, warm golden sky, expressive clouds, nostalgic lighting',
+      realistic: 'Photorealistic live-action cinema film frame, natural 35mm depth of field, authentic people and environments',
+      'cartoon-3d': 'Stylized 3D animated movie look, soft volumetric lighting, vivid charming colors',
+      anime: 'Japanese cinematic anime cel-shaded art, crisp linework, dramatic light glow',
+      'illustration-2d': '2D storybook editorial illustration, subtle ink lines, warm gouache palette',
+      'nusantara-fantasy': 'Atmospheric Indonesian heritage fantasy art, warm golden mist, silhouettes',
+      claymation: 'Handcrafted claymation stop-motion diorama, tactile studio lighting',
+      standard: 'Clean natural cinematic photography',
+    };
+    const styleHint = styleHints[visualStyle] || styleHints.ghibli;
+
     const data = await runStructuredJson(
-      `Buatkan storyboard animasi & video siap edit untuk topik: "${topic}". Jumlah adegan: ${sceneCount}. Bahasa: ${language}. Gaya/tone: ${tone}. Rasio: ${aspectRatio}. Pastikan konten orisinal, aman hak cipta YouTube, dan kuat mempertahankan retensi penonton.`,
-      'Anda adalah sutradara video, penulis skrip YouTube, dan desainer motion graphics Indonesia. Gunakan bahasa alami, ringkas, tajam, dan siap masuk timeline editor.',
+      `Buatkan storyboard animasi & video siap edit untuk topik/cerita: "${topic}".
+Jumlah adegan: ${sceneCount}. Bahasa teks & narasi suara: ${language}. Gaya penyampaian: ${tone}. Rasio: ${aspectRatio}. Gaya visual pilihan pengguna: ${visualStyle} (${styleHint}).
+
+ATURAN WAJIB agar visual BENAR-BENAR NYAMBUNG dengan isi cerita (misalnya jika topiknya "Ashabul Kahfi", setiap visual harus tentang gua kuno, pemuda beriman, padang gurun senja, anjing setia, cahaya ilahi — BUKAN pemandangan makanan atau kota modern):
+- "narration": 1-2 kalimat narasi suara voice-over yang alami, hidup, dan enak diucapkan (sekitar 14-24 kata) untuk dibacakan oleh TTS pada adegan ini.
+- "headline": judul singkat di layar (3-6 kata).
+- "subtitle": ringkasan 1 kalimat untuk caption/subtitle di layar.
+- "visualSearchQuery": 2-4 kata kunci BAHASA INGGRIS yang spesifik menggambarkan objek/lokasi nyata foto publik Wikimedia Commons yang SANGAT RELEVAN dengan adegan ini (contoh: "ancient cave sunlight", "jordan desert mountains", "stone ruins arch", "starry night cave", "sleeping dog sunset"). Hindari kata abstrak seperti "concept", "story", "background".
+- "visualPrompt": prompt deskripsi visual detail bahasa Inggris yang menyertakan subjek spesifik adegan ini dan gaya "${styleHint}".
+- "visualBackdrop": pilih SATU kategori latar artistik paling sesuai isi adegan: "cave-desert" | "mountain-sky" | "nature-forest" | "ocean-horizon" | "city-night" | "historic-ruins" | "spiritual-light" | "cozy-room".
+- "bgColorA", "bgColorB", "accentColor": kode warna hex (#RRGGBB) harmonis yang menggambarkan suasana adegan ini.
+- "durationSec": durasi estimasi (6-10 detik agar cukup untuk narasi suara).`,
+      'Anda adalah sutradara video dokumenter & animasi senior Indonesia. Pastikan setiap adegan memiliki visual, warna, dan narasi suara yang 100% relevan dengan topik cerita, orisinal, aman hak cipta YouTube, dan kuat mempertahankan retensi penonton.',
       {
         type: 'object',
         properties: {
@@ -130,10 +154,43 @@ app.post('/api/ai/storyboard', async (req: Request, res: Response) => {
               properties: {
                 headline: { type: 'string' },
                 subtitle: { type: 'string' },
+                narration: { type: 'string' },
+                visualSearchQuery: { type: 'string' },
+                visualPrompt: { type: 'string' },
+                visualBackdrop: {
+                  type: 'string',
+                  enum: [
+                    'cave-desert',
+                    'mountain-sky',
+                    'nature-forest',
+                    'ocean-horizon',
+                    'city-night',
+                    'historic-ruins',
+                    'spiritual-light',
+                    'cozy-room',
+                  ],
+                },
+                bgColorA: { type: 'string' },
+                bgColorB: { type: 'string' },
+                accentColor: { type: 'string' },
                 durationSec: { type: 'integer' },
                 mediaIndex: { type: 'integer' },
                 textAnimation: { type: 'string', enum: ['fade', 'slide-up', 'typewriter', 'zoom-pop', 'bounce'] },
-                transition: { type: 'string', enum: ['fade', 'slide-left', 'slide-right', 'zoom', 'flash'] },
+                transition: {
+                  type: 'string',
+                  enum: [
+                    'fade',
+                    'slide-left',
+                    'slide-right',
+                    'zoom',
+                    'flash',
+                    'wipe-left',
+                    'wipe-circle',
+                    'cinema-curtain',
+                    'light-leak',
+                    'blur-dissolve',
+                  ],
+                },
                 effect: { type: 'string', enum: ['none', 'orbs', 'confetti', 'rays', 'rain', 'grain'] },
                 motion: { type: 'string', enum: ['ken-burns', 'pan-right', 'pan-left', 'pulse', 'static'] },
                 stickerLabel: { type: 'string' },
@@ -141,6 +198,13 @@ app.post('/api/ai/storyboard', async (req: Request, res: Response) => {
               required: [
                 'headline',
                 'subtitle',
+                'narration',
+                'visualSearchQuery',
+                'visualPrompt',
+                'visualBackdrop',
+                'bgColorA',
+                'bgColorB',
+                'accentColor',
                 'durationSec',
                 'mediaIndex',
                 'textAnimation',
@@ -159,6 +223,215 @@ app.post('/api/ai/storyboard', async (req: Request, res: Response) => {
     res.json(data);
   } catch (error) {
     handleApiError(res, error);
+  }
+});
+
+app.post('/api/ai/voiceover', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      throw new Error('GEMINI_API_KEY belum tersedia di server. Silakan periksa panel Settings > Secrets.');
+    }
+    const text = sanitizeString(req.body?.text, 700);
+    const voiceRaw = sanitizeString(req.body?.voice, 24, 'Kore');
+    const style = sanitizeString(
+      req.body?.style,
+      160,
+      'Warm, clear, expressive storyteller narrator speaking naturally'
+    );
+    const langCode = sanitizeString(req.body?.language, 10, 'id');
+    const allowedVoices = new Set(['Kore', 'Charon', 'Puck', 'Zephyr', 'Fenrir']);
+    const voice = allowedVoices.has(voiceRaw) ? voiceRaw : 'Kore';
+    const ttsLang = langCode === 'en' ? 'en-US' : 'id-ID';
+
+    if (!text) {
+      res.status(400).json({ error: 'Teks narasi voice-over tidak boleh kosong.' });
+      return;
+    }
+
+    const interaction = await audioAi.interactions.create({
+      model: 'gemini-3.8-flash-lite-tts',
+      input: [
+        {
+          type: 'text',
+          text,
+          annotations: [
+            {
+              type: 'speech_metadata',
+              style,
+            },
+          ],
+        },
+      ],
+      response_format: { type: 'audio' },
+      generation_config: {
+        speech_config: [
+          {
+            language: ttsLang,
+            voice,
+          },
+        ],
+      },
+      store: false,
+    });
+
+    const audio = interaction.output_audio;
+    if (!audio?.data) {
+      res.status(502).json({ error: 'Model suara tidak mengembalikan data audio.' });
+      return;
+    }
+    const mimeType = audio.mime_type || 'audio/wav';
+    res.json({
+      audioDataUrl: `data:${mimeType};base64,${audio.data}`,
+      mimeType,
+      voice,
+    });
+  } catch (error) {
+    handleApiError(res, error);
+  }
+});
+
+const ALLOWED_MEDIA_HOSTS = new Set(['upload.wikimedia.org', 'commons.wikimedia.org']);
+
+app.post('/api/media/scene-image', async (req: Request, res: Response) => {
+  try {
+    const query = sanitizeString(req.body?.query, 120);
+    if (!query) {
+      res.json({ imageUrl: null, sourceTitle: '' });
+      return;
+    }
+
+    const apiUrl = new URL('https://commons.wikimedia.org/w/api.php');
+    apiUrl.searchParams.set('action', 'query');
+    apiUrl.searchParams.set('format', 'json');
+    apiUrl.searchParams.set('generator', 'search');
+    apiUrl.searchParams.set('gsrnamespace', '6'); // File namespace
+    apiUrl.searchParams.set('gsrlimit', '10');
+    apiUrl.searchParams.set('gsrsearch', `${query} filetype:bitmap`);
+    apiUrl.searchParams.set('prop', 'imageinfo');
+    apiUrl.searchParams.set('iiprop', 'url|size|mime');
+    apiUrl.searchParams.set('iiurlwidth', '1280');
+
+    const upstream = await fetch(apiUrl.toString(), {
+      headers: {
+        'User-Agent': 'CelengKontenStudio/1.0 (https://celeng-konten.app; creator-video-studio)',
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!upstream.ok) {
+      res.json({ imageUrl: null, sourceTitle: '' });
+      return;
+    }
+
+    const json = (await upstream.json()) as {
+      query?: {
+        pages?: Record<
+          string,
+          {
+            title?: string;
+            imageinfo?: Array<{
+              thumburl?: string;
+              url?: string;
+              width?: number;
+              height?: number;
+              mime?: string;
+            }>;
+          }
+        >;
+      };
+    };
+
+    const pages = Object.values(json.query?.pages || {});
+    const badWords = /diagram|chart|map|logo|icon|coat of arms|flag|stamp|coin|manuscript|text|scan|document|table/i;
+
+    const candidates = pages
+      .map((p) => {
+        const info = p.imageinfo?.[0];
+        if (!info) return null;
+        const mime = info.mime || '';
+        if (!mime.startsWith('image/jpeg') && !mime.startsWith('image/png') && !mime.startsWith('image/webp')) {
+          return null;
+        }
+        const title = p.title || '';
+        if (badWords.test(title)) return null;
+        const w = info.width || 0;
+        const h = info.height || 0;
+        if (w < 500 || h < 320) return null;
+        const ratio = w / h;
+        if (ratio < 0.5 || ratio > 2.6) return null;
+        const rawUrl = info.thumburl || info.url || '';
+        if (!rawUrl.startsWith('https://')) return null;
+        try {
+          const parsed = new URL(rawUrl);
+          if (!ALLOWED_MEDIA_HOSTS.has(parsed.hostname)) return null;
+        } catch {
+          return null;
+        }
+        return {
+          title,
+          rawUrl,
+          score: Math.min(w, 2000) / 1000 + (ratio >= 1.15 && ratio <= 2.0 ? 1.5 : 0.4),
+        };
+      })
+      .filter((x): x is { title: string; rawUrl: string; score: number } => Boolean(x))
+      .sort((a, b) => b.score - a.score);
+
+    const best = candidates[0];
+    if (!best) {
+      res.json({ imageUrl: null, sourceTitle: '' });
+      return;
+    }
+
+    const proxiedUrl = `/api/media/proxy?url=${encodeURIComponent(best.rawUrl)}`;
+    res.json({ imageUrl: proxiedUrl, originalUrl: best.rawUrl, sourceTitle: best.title });
+  } catch (err) {
+    console.warn('Scene image lookup error:', err instanceof Error ? err.message : err);
+    res.json({ imageUrl: null, sourceTitle: '' });
+  }
+});
+
+app.get('/api/media/proxy', async (req: Request, res: Response) => {
+  try {
+    const target = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    if (!target) {
+      res.status(400).send('Missing url');
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(target);
+    } catch {
+      res.status(400).send('Invalid url');
+      return;
+    }
+    if (parsed.protocol !== 'https:' || !ALLOWED_MEDIA_HOSTS.has(parsed.hostname)) {
+      res.status(403).send('Host not allowed');
+      return;
+    }
+
+    const upstream = await fetch(parsed.toString(), {
+      headers: {
+        'User-Agent': 'CelengKontenStudio/1.0 (https://celeng-konten.app; creator-video-studio)',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!upstream.ok) {
+      res.status(upstream.status).send('Image fetch failed');
+      return;
+    }
+    const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+    if (!contentType.startsWith('image/')) {
+      res.status(415).send('Unsupported content type');
+      return;
+    }
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.send(buffer);
+  } catch {
+    res.status(502).send('Proxy error');
   }
 });
 

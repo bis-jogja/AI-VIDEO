@@ -194,7 +194,7 @@ service cloud.firestore {
 
     // Projects: strict owner isolation
     match /projects/{projectId} {
-      allow get: if isSignedIn() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(projectId) && (resource == null || resource.data.ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isVerified() && isValidId(projectId)
         && isValidProject(incoming())
@@ -215,7 +215,7 @@ service cloud.firestore {
 
     // Schedules: strict owner isolation
     match /schedules/{scheduleId} {
-      allow get: if isSignedIn() && isValidId(scheduleId) && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(scheduleId) && (resource == null || resource.data.ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isVerified() && isValidId(scheduleId)
         && isValidSchedule(incoming())
@@ -234,7 +234,7 @@ service cloud.firestore {
 
     // A/B Tests: strict owner isolation + terminal lock on completed status
     match /abTests/{testId} {
-      allow get: if isSignedIn() && isValidId(testId) && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(testId) && (resource == null || resource.data.ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isVerified() && isValidId(testId)
         && isValidAbTest(incoming())
@@ -255,7 +255,7 @@ service cloud.firestore {
 
     // Comments: strict owner isolation
     match /comments/{commentId} {
-      allow get: if isSignedIn() && isValidId(commentId) && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(commentId) && (resource == null || resource.data.ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isVerified() && isValidId(commentId)
         && isValidComment(incoming())
@@ -272,7 +272,7 @@ service cloud.firestore {
 
     // Flow Workflows: strict owner isolation
     match /workflows/{workflowId} {
-      allow get: if isSignedIn() && isValidId(workflowId) && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(workflowId) && (resource == null || resource.data.ownerId == request.auth.uid);
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isVerified() && isValidId(workflowId)
         && isValidWorkflow(incoming())

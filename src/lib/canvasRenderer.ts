@@ -45,6 +45,27 @@ export function getCssFilter(filter: ColorFilter, brightness = 100, contrast = 1
   }
 }
 
+function getVisualStyleCssFilter(style?: SceneItem['visualStyle']): string {
+  switch (style) {
+    case 'ghibli':
+      return 'saturate(128%) contrast(104%) brightness(106%) sepia(10%)';
+    case 'anime':
+      return 'saturate(138%) contrast(118%) brightness(102%)';
+    case 'cartoon-3d':
+      return 'saturate(134%) contrast(112%) brightness(107%)';
+    case 'realistic':
+      return 'contrast(108%) saturate(102%) brightness(98%)';
+    case 'illustration-2d':
+      return 'sepia(20%) saturate(112%) contrast(110%) brightness(103%)';
+    case 'nusantara-fantasy':
+      return 'sepia(22%) saturate(130%) contrast(114%) brightness(101%)';
+    case 'claymation':
+      return 'saturate(116%) contrast(106%) brightness(104%)';
+    default:
+      return '';
+  }
+}
+
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
 }
@@ -210,9 +231,10 @@ export function renderSceneFrame({
     camY += Math.cos(globalTimeSec * 19) * (height * 0.005);
   }
 
-  // Draw Background with filter
+  // Draw Background with filter + visual animation style
   ctx.save();
-  ctx.filter = getCssFilter(colorFilter, brightness, contrast, saturation);
+  const styleFilter = getVisualStyleCssFilter(scene.visualStyle);
+  ctx.filter = `${getCssFilter(colorFilter, brightness, contrast, saturation)}${styleFilter ? ` ${styleFilter}` : ''}`;
   const img = scene.bgType !== 'gradient' && scene.bgImage ? imageCache.get(scene.bgImage) : undefined;
   if (img && img.complete && img.naturalWidth > 0) {
     const imgRatio = img.naturalWidth / img.naturalHeight;
@@ -230,13 +252,12 @@ export function renderSceneFrame({
     ctx.scale(camScale, camScale);
     ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
   } else {
-    const grad = ctx.createLinearGradient(0, 0, width, height);
-    grad.addColorStop(0, scene.bgColorA || '#0f172a');
-    grad.addColorStop(1, scene.bgColorB || '#312e81');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
+    drawStyledBackdrop(ctx, width, height, scene, globalTimeSec);
   }
   ctx.restore();
+
+  // Visual animation style overlay (Ghibli bloom, Anime rays, 2D frame, Clay tilt-shift, etc.)
+  drawVisualStyleOverlay(ctx, width, height, scene.visualStyle, globalTimeSec);
 
   // Readability scrim gradient
   const scrim = ctx.createLinearGradient(0, 0, 0, height);
@@ -469,6 +490,230 @@ function drawEffectLayer(
       const y = (Math.sin(i * 78.233 + t * 11) * 24634.6345) % 1;
       ctx.fillRect(Math.abs(x) * width, Math.abs(y) * height, 2, 2);
     }
+  }
+
+  ctx.restore();
+}
+
+function drawStyledBackdrop(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  scene: SceneItem,
+  t: number
+) {
+  const colA = scene.bgColorA || '#1e1b4b';
+  const colB = scene.bgColorB || '#312e81';
+  const accent = scene.accentColor || '#f59e0b';
+  const backdrop = scene.visualBackdrop || 'mountain-sky';
+
+  const sky = ctx.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, colA);
+  sky.addColorStop(0.65, colB);
+  sky.addColorStop(1, '#090d16');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height);
+
+  // Atmospheric sun / moon / divine light orb
+  const orbX = width * (0.5 + Math.sin(t * 0.12) * 0.04);
+  const orbY = backdrop === 'cave-desert' ? height * 0.44 : backdrop === 'spiritual-light' ? height * 0.28 : height * 0.36;
+  const orbR = Math.min(width, height) * (backdrop === 'spiritual-light' ? 0.48 : 0.26);
+  const orbGrad = ctx.createRadialGradient(orbX, orbY, 0, orbX, orbY, orbR);
+  orbGrad.addColorStop(0, `${accent}cc`);
+  orbGrad.addColorStop(0.45, `${accent}44`);
+  orbGrad.addColorStop(1, 'transparent');
+  ctx.fillStyle = orbGrad;
+  ctx.beginPath();
+  ctx.arc(orbX, orbY, orbR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Gentle clouds (especially atmospheric for Ghibli / mountain / forest)
+  if (backdrop === 'mountain-sky' || backdrop === 'ocean-horizon' || backdrop === 'nature-forest' || backdrop === 'cave-desert') {
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    for (let i = 0; i < 4; i++) {
+      const cx = (((i * 0.32 + t * 0.015) % 1.3) - 0.15) * width;
+      const cy = height * (0.18 + (i % 2) * 0.11);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, width * 0.14, height * 0.045, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + width * 0.07, cy - height * 0.02, width * 0.09, height * 0.04, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Soft stars for night / spiritual / cave scenes
+  if (backdrop === 'city-night' || backdrop === 'cave-desert' || backdrop === 'spiritual-light') {
+    for (let i = 0; i < 28; i++) {
+      const sx = ((i * 79) % 100) / 100 * width;
+      const sy = ((i * 43) % 55) / 100 * height;
+      const tw = 0.35 + Math.sin(t * 2 + i) * 0.3;
+      ctx.fillStyle = `rgba(255,255,255,${tw.toFixed(2)})`;
+      ctx.fillRect(sx, sy, 2.5, 2.5);
+    }
+  }
+
+  if (backdrop === 'cave-desert') {
+    // Layered desert dunes
+    ctx.fillStyle = 'rgba(30, 18, 12, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.78);
+    ctx.quadraticCurveTo(width * 0.32, height * 0.62, width * 0.68, height * 0.76);
+    ctx.quadraticCurveTo(width * 0.88, height * 0.82, width, height * 0.7);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Dramatic cave arch framing
+    ctx.fillStyle = 'rgba(8, 7, 14, 0.88)';
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    ctx.ellipse(width * 0.5, height * 0.58, width * 0.34, height * 0.42, 0, 0, Math.PI * 2, true);
+    ctx.fill();
+  } else if (backdrop === 'historic-ruins') {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+    const cols = 6;
+    for (let i = 0; i < cols; i++) {
+      const x = width * (0.08 + i * 0.16);
+      const colH = height * (0.34 + (i % 3) * 0.08);
+      ctx.fillRect(x, height - colH, width * 0.055, colH);
+      ctx.fillRect(x - width * 0.012, height - colH, width * 0.079, height * 0.025);
+    }
+    ctx.fillRect(0, height * 0.82, width, height * 0.18);
+  } else if (backdrop === 'spiritual-light') {
+    ctx.save();
+    ctx.translate(width / 2, -height * 0.05);
+    for (let i = -3; i <= 3; i++) {
+      ctx.save();
+      ctx.rotate(i * 0.19 + Math.sin(t * 0.35 + i) * 0.03);
+      const rg = ctx.createLinearGradient(0, 0, 0, height * 1.2);
+      rg.addColorStop(0, `${accent}55`);
+      rg.addColorStop(1, 'transparent');
+      ctx.fillStyle = rg;
+      ctx.fillRect(-width * 0.04, 0, width * 0.08, height * 1.2);
+      ctx.restore();
+    }
+    ctx.restore();
+  } else if (backdrop === 'nature-forest') {
+    ctx.fillStyle = 'rgba(6, 28, 22, 0.72)';
+    for (let i = 0; i < 16; i++) {
+      const tx = (i / 15) * width;
+      const th = height * (0.28 + (i % 4) * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(tx, height - th);
+      ctx.lineTo(tx - width * 0.055, height);
+      ctx.lineTo(tx + width * 0.055, height);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (backdrop === 'ocean-horizon') {
+    const seaY = height * 0.64;
+    const seaGrad = ctx.createLinearGradient(0, seaY, 0, height);
+    seaGrad.addColorStop(0, 'rgba(12, 42, 74, 0.75)');
+    seaGrad.addColorStop(1, 'rgba(2, 6, 23, 0.96)');
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(0, seaY, width, height - seaY);
+    ctx.fillStyle = `${accent}44`;
+    for (let i = 0; i < 8; i++) {
+      const ry = seaY + i * ((height - seaY) / 9);
+      const rw = width * (0.24 - i * 0.015) + Math.sin(t * 2 + i) * 18;
+      ctx.fillRect(orbX - rw / 2, ry, rw, 3);
+    }
+  } else if (backdrop === 'city-night') {
+    ctx.fillStyle = 'rgba(9, 13, 24, 0.85)';
+    for (let i = 0; i < 14; i++) {
+      const bx = i * (width / 14);
+      const bw = width / 14 - 4;
+      const bh = height * (0.18 + ((i * 37) % 28) / 100);
+      ctx.fillRect(bx, height - bh, bw, bh);
+    }
+  } else {
+    // Layered mountain ridges (Ghibli / mountain-sky / cozy default)
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.72);
+    ctx.lineTo(width * 0.22, height * 0.52);
+    ctx.lineTo(width * 0.48, height * 0.68);
+    ctx.lineTo(width * 0.76, height * 0.48);
+    ctx.lineTo(width, height * 0.66);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(9, 13, 24, 0.72)';
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.82);
+    ctx.quadraticCurveTo(width * 0.35, height * 0.68, width * 0.7, height * 0.8);
+    ctx.lineTo(width, height * 0.74);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function drawVisualStyleOverlay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  style: SceneItem['visualStyle'],
+  t: number
+) {
+  if (!style || style === 'standard' || style === 'realistic') return;
+  ctx.save();
+
+  if (style === 'ghibli') {
+    const warm = ctx.createRadialGradient(width * 0.78, height * 0.2, 0, width * 0.78, height * 0.2, width * 0.65);
+    warm.addColorStop(0, 'rgba(255, 236, 179, 0.24)');
+    warm.addColorStop(0.6, 'rgba(186, 230, 253, 0.08)');
+    warm.addColorStop(1, 'transparent');
+    ctx.fillStyle = warm;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.fillStyle = 'rgba(255, 248, 214, 0.42)';
+    for (let i = 0; i < 18; i++) {
+      const px = ((i * 73 + t * 22 + Math.sin(t + i) * 18) % width + width) % width;
+      const py = ((i * 51 - t * 14) % height + height) % height;
+      ctx.beginPath();
+      ctx.arc(px, py, 1.8 + (i % 3), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (style === 'anime') {
+    const rim = ctx.createLinearGradient(0, 0, width, height);
+    rim.addColorStop(0, 'rgba(99, 102, 241, 0.16)');
+    rim.addColorStop(0.5, 'transparent');
+    rim.addColorStop(1, 'rgba(244, 63, 94, 0.14)');
+    ctx.fillStyle = rim;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle widescreen cinema framing bars for anime look
+    const bar = Math.round(height * 0.055);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+    ctx.fillRect(0, 0, width, bar);
+    ctx.fillRect(0, height - bar, width, bar);
+  } else if (style === 'cartoon-3d') {
+    const glow = ctx.createRadialGradient(width / 2, height / 2, width * 0.22, width / 2, height / 2, width * 0.68);
+    glow.addColorStop(0, 'rgba(255,255,255,0.06)');
+    glow.addColorStop(1, 'rgba(49, 46, 129, 0.28)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+  } else if (style === 'illustration-2d') {
+    const pad = Math.round(Math.min(width, height) * 0.025);
+    ctx.strokeStyle = 'rgba(254, 243, 199, 0.35)';
+    ctx.lineWidth = Math.max(2, pad * 0.22);
+    ctx.strokeRect(pad, pad, width - pad * 2, height - pad * 2);
+  } else if (style === 'nusantara-fantasy') {
+    const gold = ctx.createRadialGradient(width / 2, height * 0.72, 0, width / 2, height * 0.72, width * 0.6);
+    gold.addColorStop(0, 'rgba(251, 191, 36, 0.22)');
+    gold.addColorStop(1, 'rgba(15, 23, 42, 0.2)');
+    ctx.fillStyle = gold;
+    ctx.fillRect(0, 0, width, height);
+  } else if (style === 'claymation') {
+    const vig = ctx.createRadialGradient(width / 2, height / 2, width * 0.18, width / 2, height / 2, width * 0.65);
+    vig.addColorStop(0, 'transparent');
+    vig.addColorStop(1, 'rgba(15, 23, 42, 0.38)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
   }
 
   ctx.restore();
