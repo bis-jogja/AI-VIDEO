@@ -37,6 +37,12 @@ import { TranslationStrings } from '../lib/i18n';
 import { makeSafeId } from '../lib/firebase';
 import { IntroTemplatesSection } from './IntroTemplatesSection';
 import { TransitionsPanel } from './TransitionsPanel';
+import { analyzeSceneTransitions } from '../lib/sceneTransitionDetector';
+import {
+  AutoTransitionMood,
+  AutoTransitionSuggestion,
+  detectAutoTransitionsAi,
+} from '../lib/api';
 
 interface VideoEditorViewProps {
   t: TranslationStrings;
@@ -86,6 +92,10 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
   const [exportProgress, setExportProgress] = useState(0);
   const [exportMessage, setExportMessage] = useState('');
   const [showTemplateModal, setShowTemplateModal] = useState(false);
+  const [autoDetectingTransitions, setAutoDetectingTransitions] = useState(false);
+  const [autoTransitionError, setAutoTransitionError] = useState('');
+  const [autoTransitionSummary, setAutoTransitionSummary] = useState('');
+  const [autoTransitionSuggestions, setAutoTransitionSuggestions] = useState<AutoTransitionSuggestion[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -123,6 +133,13 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
       setPlayheadSec(0);
     }
   }, [project.id, project.scenes, activeSceneId]);
+
+  // Clear AI transition suggestions when switching projects
+  useEffect(() => {
+    setAutoTransitionSuggestions([]);
+    setAutoTransitionSummary('');
+    setAutoTransitionError('');
+  }, [project.id]);
 
   // Locate scene & local progress from playhead time
   const getSceneAtTime = (sec: number) => {
@@ -191,6 +208,74 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
 
   const handlePreviewActiveTransition = () => {
     setPlayheadSec(getSceneStartTime(activeSceneIndex));
+    setIsPlaying(true);
+  };
+
+  const handlePreviewSceneById = (sceneId: string) => {
+    const idx = project.scenes.findIndex((s) => s.id === sceneId);
+    if (idx < 0) return;
+    setActiveSceneId(sceneId);
+    setPlayheadSec(getSceneStartTime(idx));
+    setIsPlaying(true);
+  };
+
+  const handleRunAutoDetectTransitions = async (mood: AutoTransitionMood) => {
+    if (project.scenes.length < 2) return;
+    setAutoDetectingTransitions(true);
+    setAutoTransitionError('');
+    try {
+      const signatures = analyzeSceneTransitions(project.scenes, imageCacheRef.current);
+      const result = await detectAutoTransitionsAi({
+        projectTitle: project.title,
+        colorFilter: project.colorFilter,
+        aspectRatio: project.aspectRatio,
+        moodFilter: mood,
+        language,
+        scenes: signatures,
+      });
+      setAutoTransitionSummary(result.directorSummary || '');
+      setAutoTransitionSuggestions(result.detectedCuts || []);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Gagal menganalisis perubahan adegan otomatis.';
+      setAutoTransitionError(message);
+    } finally {
+      setAutoDetectingTransitions(false);
+    }
+  };
+
+  const handleApplyTransitionSuggestion = (suggestion: AutoTransitionSuggestion) => {
+    const nextScenes = project.scenes.map((s) =>
+      s.id === suggestion.sceneId
+        ? {
+            ...s,
+            transition: suggestion.transition,
+            transitionDuration: suggestion.transitionDuration,
+            transitionEasing: suggestion.transitionEasing,
+          }
+        : s
+    );
+    onChangeProject({ ...project, scenes: nextScenes });
+    handlePreviewSceneById(suggestion.sceneId);
+  };
+
+  const handleApplyAllTransitionSuggestions = () => {
+    if (autoTransitionSuggestions.length === 0) return;
+    const byId = new Map(autoTransitionSuggestions.map((s) => [s.sceneId, s]));
+    const nextScenes = project.scenes.map((s) => {
+      const match = byId.get(s.id);
+      if (!match) return s;
+      return {
+        ...s,
+        transition: match.transition,
+        transitionDuration: match.transitionDuration,
+        transitionEasing: match.transitionEasing,
+      };
+    });
+    onChangeProject({ ...project, scenes: nextScenes });
+    setPlayheadSec(0);
     setIsPlaying(true);
   };
 
@@ -1058,7 +1143,7 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
           {inspectorTab === 'transitions' && activeScene && (
             <TransitionsPanel
               scene={activeScene}
-              sceneCount={project.scenes.length}
+              scenes={project.scenes}
               onUpdateScene={updateActiveScene}
               onApplyToAll={(patch) =>
                 onChangeProject({
@@ -1067,6 +1152,14 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
                 })
               }
               onPreviewTransition={handlePreviewActiveTransition}
+              onPreviewSceneById={handlePreviewSceneById}
+              onRunAutoDetect={handleRunAutoDetectTransitions}
+              onApplySuggestion={handleApplyTransitionSuggestion}
+              onApplyAllSuggestions={handleApplyAllTransitionSuggestions}
+              autoDetecting={autoDetectingTransitions}
+              autoError={autoTransitionError}
+              autoSummary={autoTransitionSummary}
+              autoSuggestions={autoTransitionSuggestions}
             />
           )}
 

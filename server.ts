@@ -589,6 +589,151 @@ app.post(
   }
 );
 
+app.post('/api/ai/auto-transitions', async (req: Request, res: Response) => {
+  try {
+    const projectTitle = sanitizeString(req.body?.projectTitle, 140, 'Proyek Video');
+    const colorFilter = sanitizeString(req.body?.colorFilter, 40, 'natural');
+    const aspectRatio = sanitizeString(req.body?.aspectRatio, 10, '16:9');
+    const moodFilter = sanitizeString(req.body?.moodFilter, 24, 'all');
+    const language = getLangName(req.body?.language);
+    const scenesInput = Array.isArray(req.body?.scenes) ? req.body.scenes.slice(0, 20) : [];
+
+    if (scenesInput.length < 2) {
+      res.status(400).json({ error: 'Minimal dibutuhkan 2 adegan untuk mendeteksi perubahan antar klip.' });
+      return;
+    }
+
+    const moodGuide: Record<string, string> = {
+      cinematic: 'Utamakan gaya sinematik elegan: cinema-curtain, light-leak, blur-dissolve, wipe-circle, dan fade.',
+      energetic: 'Utamakan transisi berenergi tinggi: whip-pan, spin-zoom, glitch-split, flash, dan zoom.',
+      minimal: 'Utamakan transisi bersih & profesional: fade, blur-dissolve, wipe-left, slide-left, dan cut.',
+      all: 'Kombinasikan seluruh 14 transisi secara cerdas sesuai lompatan visual, warna, dan tempo antar klip.',
+    };
+
+    const sanitizedScenes = scenesInput.map((s: Record<string, unknown>, idx: number) => ({
+      sceneId: sanitizeString(s?.sceneId, 80, `scene-${idx}`),
+      index: idx,
+      headline: sanitizeString(s?.headline, 120),
+      subtitle: sanitizeString(s?.subtitle, 180),
+      stickerLabel: sanitizeString(s?.stickerLabel, 40),
+      durationSec: Math.max(1, Math.min(20, Number(s?.durationSec) || 4)),
+      motion: sanitizeString(s?.motion, 24, 'ken-burns'),
+      effect: sanitizeString(s?.effect, 24, 'none'),
+      avgLuminance: Number(s?.avgLuminance ?? 0.5),
+      saturation: Number(s?.saturation ?? 0.4),
+      warmth: Number(s?.warmth ?? 0),
+      visualDelta: Math.max(0, Math.min(100, Number(s?.visualDelta ?? 50))),
+      luminanceJump: Number(s?.luminanceJump ?? 0),
+      colorShift: Math.max(0, Math.min(100, Number(s?.colorShift ?? 40))),
+    }));
+
+    const validTransitions = [
+      'fade',
+      'slide-left',
+      'slide-right',
+      'zoom',
+      'flash',
+      'cut',
+      'wipe-left',
+      'wipe-circle',
+      'spin-zoom',
+      'whip-pan',
+      'glitch-split',
+      'light-leak',
+      'cinema-curtain',
+      'blur-dissolve',
+    ];
+
+    const data = await runStructuredJson<{
+      directorSummary: string;
+      detectedCuts: Array<{
+        sceneId: string;
+        changeType: string;
+        changeScore: number;
+        transition: string;
+        transitionDuration: number;
+        transitionEasing: string;
+        reason: string;
+      }>;
+    }>(
+      `Analisis perubahan adegan untuk proyek "${projectTitle}" (rasio ${aspectRatio}, filter warna ${colorFilter}). Bahasa alasan: ${language}.
+Arahan gaya filter: ${moodGuide[moodFilter] || moodGuide.all}
+
+Berikut data hasil pengukuran visual & konteks teks tiap klip secara berurutan:
+${JSON.stringify(sanitizedScenes, null, 2)}
+
+Tugas Anda:
+1. Untuk setiap klip (jumlah item di detectedCuts harus sama persis dengan jumlah klip input dan mempertahankan sceneId yang sama):
+   - Deteksi jenis perubahan adegan dari klip sebelumnya ke klip ini (changeType: "pembuka" untuk klip pertama, atau "kontras-tinggi" | "perubahan-warna" | "tempo-cepat" | "transisi-halus").
+   - Berikan changeScore (0-100) yang mencerminkan seberapa kuat perpindahan visual/naratifnya.
+   - Pilih transition terbaik dari enum yang tersedia (hindari mengulang transisi persis sama secara berturut-turut kecuali memang sangat cocok).
+   - Atur transitionDuration antara 0.25 hingga 1.1 detik.
+   - Pilih transitionEasing: "smooth", "snappy", atau "dramatic".
+   - Tulis reason singkat (maksimal 14 kata) mengapa transisi itu cocok untuk perubahan adegan tersebut.
+2. Tulis directorSummary (1 kalimat ringkas) tentang ritme keseluruhan transisi.`,
+      'Anda adalah editor film dan sutradara motion graphics senior. Anda membaca delta kecerahan (luminanceJump), perubahan warna (colorShift), skor perubahan visual (visualDelta), durasi, dan konteks cerita untuk menentukan transisi sinematik yang mulus dan menjaga retensi penonton.',
+      {
+        type: 'object',
+        properties: {
+          directorSummary: { type: 'string' },
+          detectedCuts: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                sceneId: { type: 'string' },
+                changeType: {
+                  type: 'string',
+                  enum: ['pembuka', 'kontras-tinggi', 'perubahan-warna', 'tempo-cepat', 'transisi-halus'],
+                },
+                changeScore: { type: 'integer' },
+                transition: {
+                  type: 'string',
+                  enum: validTransitions,
+                },
+                transitionDuration: { type: 'number' },
+                transitionEasing: {
+                  type: 'string',
+                  enum: ['smooth', 'snappy', 'dramatic'],
+                },
+                reason: { type: 'string' },
+              },
+              required: [
+                'sceneId',
+                'changeType',
+                'changeScore',
+                'transition',
+                'transitionDuration',
+                'transitionEasing',
+                'reason',
+              ],
+            },
+          },
+        },
+        required: ['directorSummary', 'detectedCuts'],
+      }
+    );
+
+    const normalizedCuts = (data.detectedCuts || []).map((item) => ({
+      ...item,
+      changeScore: Math.max(0, Math.min(100, Math.round(Number(item.changeScore) || 0))),
+      transition: validTransitions.includes(item.transition) ? item.transition : 'fade',
+      transitionDuration: Math.max(0.2, Math.min(1.2, Number((Number(item.transitionDuration) || 0.55).toFixed(2)))),
+      transitionEasing:
+        item.transitionEasing === 'snappy' || item.transitionEasing === 'dramatic'
+          ? item.transitionEasing
+          : 'smooth',
+    }));
+
+    res.json({
+      directorSummary: data.directorSummary,
+      detectedCuts: normalizedCuts,
+    });
+  } catch (error) {
+    handleApiError(res, error);
+  }
+});
+
 app.post('/api/ai/flow-step', async (req: Request, res: Response) => {
   try {
     const stepType = sanitizeString(req.body?.stepType, 40);

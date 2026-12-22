@@ -186,3 +186,43 @@ export function transcribeAudioFile(params: {
   return postJson<{ transcript: string }>('/api/ai/transcribe-audio', params);
 }
 
+export type AutoTransitionMood = 'all' | 'cinematic' | 'energetic' | 'minimal';
+
+export interface AutoTransitionSuggestion {
+  sceneId: string;
+  changeType: 'pembuka' | 'kontras-tinggi' | 'perubahan-warna' | 'tempo-cepat' | 'transisi-halus';
+  changeScore: number;
+  transition: TransitionType;
+  transitionDuration: number;
+  transitionEasing: 'smooth' | 'snappy' | 'dramatic';
+  reason: string;
+}
+
+export function detectAutoTransitionsAi(params: {
+  projectTitle: string;
+  colorFilter: string;
+  aspectRatio: AspectRatio;
+  moodFilter: AutoTransitionMood;
+  language: LanguageCode;
+  scenes: Array<{
+    sceneId: string;
+    index: number;
+    headline: string;
+    subtitle: string;
+    stickerLabel: string;
+    durationSec: number;
+    motion: MotionPreset;
+    effect: ParticleEffect;
+    avgLuminance: number;
+    saturation: number;
+    warmth: number;
+    visualDelta: number;
+    luminanceJump: number;
+    colorShift: number;
+  }>;
+}) {
+  return postJson<{
+    directorSummary: string;
+    detectedCuts: AutoTransitionSuggestion[];
+  }>('/api/ai/auto-transitions', params);
+}
