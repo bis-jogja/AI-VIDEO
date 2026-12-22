@@ -18,6 +18,7 @@ import { generateBatchVideos } from '../lib/api';
 import { createDefaultScene } from '../lib/defaultData';
 import { TranslationStrings } from '../lib/i18n';
 import { makeSafeId } from '../lib/firebase';
+import { IntroTemplatesSection } from './IntroTemplatesSection';
 
 interface OverviewViewProps {
   t: TranslationStrings;
@@ -25,6 +26,7 @@ interface OverviewViewProps {
   projects: StudioProject[];
   ownerId: string;
   onOpenProject: (project: StudioProject) => void;
+  onSaveProject: (project: StudioProject) => Promise<void>;
   onSaveProjectsBatch: (newProjects: StudioProject[]) => Promise<void>;
   onDeleteProject: (id: string) => Promise<void>;
   onNavigate: (ws: ActiveWorkspace) => void;
@@ -36,6 +38,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   projects,
   ownerId,
   onOpenProject,
+  onSaveProject,
   onSaveProjectsBatch,
   onDeleteProject,
   onNavigate,
@@ -289,6 +292,17 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         )}
       </section>
+
+      {/* 4K Cinematic Intro Templates */}
+      <IntroTemplatesSection
+        ownerId={ownerId}
+        language={language}
+        onUseTemplate={(proj) => {
+          void onSaveProject(proj);
+          onOpenProject(proj);
+        }}
+        onSaveTemplateOnly={onSaveProject}
+      />
 
       {/* Saved Projects Library */}
       <section className="space-y-4">

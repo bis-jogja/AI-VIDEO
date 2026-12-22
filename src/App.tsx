@@ -501,6 +501,7 @@ export default function App() {
                 setActiveProject(proj);
                 setWorkspace('editor');
               }}
+              onSaveProject={handleSaveProject}
               onSaveProjectsBatch={handleSaveProjectsBatch}
               onDeleteProject={handleDeleteProject}
               onNavigate={setWorkspace}
@@ -511,6 +512,8 @@ export default function App() {
             <VideoEditorView
               t={t}
               project={activeProject}
+              ownerId={ownerId}
+              language={language}
               onChangeProject={setActiveProject}
               onSaveProject={handleSaveProject}
             />

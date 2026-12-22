@@ -3,6 +3,7 @@ import {
   Camera,
   Copy,
   Download,
+  LayoutTemplate,
   Loader2,
   Pause,
   Play,
@@ -13,11 +14,13 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   AspectRatio,
   ColorFilter,
   ExportResolution,
+  LanguageCode,
   MotionPreset,
   ParticleEffect,
   SceneItem,
@@ -32,10 +35,13 @@ import { sharedAudioEngine } from '../lib/audioEngine';
 import { createDefaultScene } from '../lib/defaultData';
 import { TranslationStrings } from '../lib/i18n';
 import { makeSafeId } from '../lib/firebase';
+import { IntroTemplatesSection } from './IntroTemplatesSection';
 
 interface VideoEditorViewProps {
   t: TranslationStrings;
   project: StudioProject;
+  ownerId: string;
+  language: LanguageCode;
   onChangeProject: (next: StudioProject) => void;
   onSaveProject: (project: StudioProject) => Promise<void>;
 }
@@ -60,6 +66,8 @@ const SOUNDTRACKS: Array<{ id: SoundtrackPreset; label: string }> = [
 export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
   t,
   project,
+  ownerId,
+  language,
   onChangeProject,
   onSaveProject,
 }) => {
@@ -76,6 +84,7 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportMessage, setExportMessage] = useState('');
+  const [showTemplateModal, setShowTemplateModal] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -500,6 +509,17 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
           )}
           <button
             type="button"
+            onClick={() => {
+              setIsPlaying(false);
+              setShowTemplateModal(true);
+            }}
+            className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <LayoutTemplate className="w-3.5 h-3.5" />
+            Template 4K
+          </button>
+          <button
+            type="button"
             onClick={() => void handleSave()}
             disabled={isSaving}
             className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5 whitespace-nowrap"
@@ -530,6 +550,44 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
       {exportMessage && (
         <div className="px-3.5 py-2 rounded-lg border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/40 text-xs text-indigo-800 dark:text-indigo-200">
           {exportMessage}
+        </div>
+      )}
+
+      {showTemplateModal && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+          onClick={() => setShowTemplateModal(false)}
+        >
+          <div
+            className="w-full max-w-5xl max-h-[88vh] overflow-y-auto bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Pilih Template Intro 4K
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowTemplateModal(false)}
+                aria-label="Tutup daftar template"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <IntroTemplatesSection
+              ownerId={ownerId}
+              language={language}
+              compact
+              onUseTemplate={(nextProj) => {
+                onChangeProject(nextProj);
+                setActiveSceneId(nextProj.scenes[0]?.id || '');
+                setPlayheadSec(0);
+                setShowTemplateModal(false);
+                void onSaveProject(nextProj);
+              }}
+            />
+          </div>
         </div>
       )}
 
