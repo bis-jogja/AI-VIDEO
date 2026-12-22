@@ -58,6 +58,7 @@ export async function syncUserProfile(
   preferredLang: LanguageCode,
   theme: 'light' | 'dark'
 ) {
+  if (!db) return;
   const path = `users/${uid}`;
   try {
     const ref = doc(db, 'users', uid);
@@ -85,6 +86,7 @@ export function subscribeOwnerCollection<T>(
   uid: string,
   onData: (items: T[]) => void
 ) {
+  if (!db) return () => {};
   const q = query(
     collection(db, collectionName),
     where('ownerId', '==', uid),
@@ -103,6 +105,7 @@ export function subscribeOwnerCollection<T>(
 }
 
 export async function upsertProjectCloud(project: StudioProject, uid: string) {
+  if (!db) return;
   const path = `projects/${project.id}`;
   try {
     const ref = doc(db, 'projects', project.id);
@@ -137,6 +140,7 @@ export async function upsertProjectCloud(project: StudioProject, uid: string) {
 }
 
 export async function deleteDocCloud(collectionName: string, id: string) {
+  if (!db) return;
   const path = `${collectionName}/${id}`;
   try {
     await deleteDoc(doc(db, collectionName, id));
@@ -146,6 +150,7 @@ export async function deleteDocCloud(collectionName: string, id: string) {
 }
 
 export async function upsertScheduleCloud(item: ScheduledPost, uid: string) {
+  if (!db) return;
   const path = `schedules/${item.id}`;
   try {
     const ref = doc(db, 'schedules', item.id);
@@ -173,6 +178,7 @@ export async function upsertScheduleCloud(item: ScheduledPost, uid: string) {
 }
 
 export async function upsertAbTestCloud(test: AbTest, uid: string) {
+  if (!db) return;
   const path = `abTests/${test.id}`;
   try {
     const ref = doc(db, 'abTests', test.id);
@@ -214,6 +220,7 @@ export async function upsertAbTestCloud(test: AbTest, uid: string) {
 }
 
 export async function upsertCommentCloud(comment: CommentEntry, uid: string) {
+  if (!db) return;
   const path = `comments/${comment.id}`;
   try {
     const ref = doc(db, 'comments', comment.id);
@@ -246,6 +253,7 @@ export async function upsertCommentCloud(comment: CommentEntry, uid: string) {
 }
 
 export async function upsertWorkflowCloud(wf: FlowWorkflow, uid: string) {
+  if (!db) return;
   const path = `workflows/${wf.id}`;
   try {
     const ref = doc(db, 'workflows', wf.id);

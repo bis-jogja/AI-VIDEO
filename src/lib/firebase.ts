@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import {
+  Auth,
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
@@ -7,28 +8,49 @@ import {
 } from 'firebase/auth';
 import {
   doc,
+  Firestore,
   getDocFromServer,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import fileFirebaseConfig from 'virtual:firebase-config';
 
-const app = initializeApp(firebaseConfig);
+const envConfig =
+  import.meta.env.VITE_FIREBASE_API_KEY && import.meta.env.VITE_FIREBASE_PROJECT_ID
+    ? {
+        apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+        authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+        projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+        storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+        messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+        appId: import.meta.env.VITE_FIREBASE_APP_ID,
+        firestoreDatabaseId: import.meta.env.VITE_FIREBASE_DATABASE_ID,
+      }
+    : null;
+
+const activeConfig =
+  fileFirebaseConfig?.apiKey && fileFirebaseConfig?.projectId ? fileFirebaseConfig : envConfig;
+
+export const isFirebaseConfigured = Boolean(activeConfig?.apiKey && activeConfig?.projectId);
+
+const app = isFirebaseConfigured && activeConfig ? initializeApp(activeConfig) : null;
 
 // Explicit firestoreDatabaseId is required for Enterprise provisioned databases.
 // Persistent IndexedDB cache enables true offline-first editing with automatic online sync.
-export const db = initializeFirestore(
-  app,
-  {
-    localCache: persistentLocalCache({
-      tabManager: persistentMultipleTabManager(),
-    }),
-  },
-  firebaseConfig.firestoreDatabaseId
-);
+export const db: Firestore | null = app
+  ? initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      activeConfig?.firestoreDatabaseId
+    )
+  : null;
 
-export const auth = getAuth(app);
+export const auth: Auth | null = app ? getAuth(app) : null;
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -66,13 +88,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -85,6 +107,7 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<void> {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -95,11 +118,15 @@ export async function testConnection(): Promise<void> {
 }
 
 export async function signInWithGoogle() {
+  if (!auth) {
+    throw new Error('Mode lokal aktif di hosting statis. Semua proyek tetap tersimpan otomatis di browser Anda.');
+  }
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
 }
 
 export async function signOutUser() {
+  if (!auth) return;
   await firebaseSignOut(auth);
 }
 

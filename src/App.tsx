@@ -265,6 +265,10 @@ export default function App() {
 
   // Auth listener & Firestore startup connectivity check
   useEffect(() => {
+    if (!auth) {
+      setAuthReady(true);
+      return;
+    }
     void testConnection();
     const unsub = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
