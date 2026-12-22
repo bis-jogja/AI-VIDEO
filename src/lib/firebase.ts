@@ -51,8 +51,13 @@ export const db: Firestore | null = app
   : null;
 
 export const auth: Auth | null = app ? getAuth(app) : null;
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+export const googleProvider: GoogleAuthProvider | null = app
+  ? (() => {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      return provider;
+    })()
+  : null;
 
 export enum OperationType {
   CREATE = 'create',
@@ -118,7 +123,7 @@ export async function testConnection(): Promise<void> {
 }
 
 export async function signInWithGoogle() {
-  if (!auth) {
+  if (!auth || !googleProvider) {
     throw new Error('Mode lokal aktif di hosting statis. Semua proyek tetap tersimpan otomatis di browser Anda.');
   }
   const result = await signInWithPopup(auth, googleProvider);

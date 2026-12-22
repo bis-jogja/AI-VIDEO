@@ -30,6 +30,7 @@ import { createDefaultScene } from '../lib/defaultData';
 import { makeSafeId } from '../lib/firebase';
 import { AudioCleanerPanel } from './AudioCleanerPanel';
 import { AutoSubtitlePanel } from './AutoSubtitlePanel';
+import { Particle3DStudioPanel } from './Particle3DStudioPanel';
 
 interface AiStudioViewProps {
   language: LanguageCode;
@@ -91,7 +92,7 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
   activeProject,
   onSendProjectToEditor,
 }) => {
-  const [tab, setTab] = useState<'storyboard' | 'subtitles' | 'audio' | 'thumbnail' | 'motion' | 'translate'>('storyboard');
+  const [tab, setTab] = useState<'storyboard' | 'particles' | 'subtitles' | 'audio' | 'thumbnail' | 'motion' | 'translate'>('storyboard');
 
   // Storyboard state
   const [topic, setTopic] = useState('5 Kebiasaan Pagi Kreator Sukses di Indonesia');
@@ -309,13 +310,14 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
             Studio AI, Visual &amp; Bahasa
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Storyboard otomatis, subtitle dinamis AI, pembersih bising audio &amp; penguat vokal, desainer thumbnail, koreografi gerak, dan bahasa Nusantara.
+            Storyboard otomatis, pustaka partikel 3D, subtitle dinamis AI, pembersih bising audio, desainer thumbnail, koreografi gerak, dan bahasa Nusantara.
           </p>
         </div>
 
         <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg overflow-x-auto">
           {[
             { id: 'storyboard', label: 'Storyboard' },
+            { id: 'particles', label: 'Partikel 3D' },
             { id: 'subtitles', label: 'Subtitle AI' },
             { id: 'audio', label: 'Pembersih Audio' },
             { id: 'thumbnail', label: 'Thumbnail' },
@@ -743,6 +745,12 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
             )}
           </div>
         </div>
+      )}
+      {tab === 'particles' && (
+        <Particle3DStudioPanel
+          activeProject={activeProject}
+          onApplyToProject={onSendProjectToEditor}
+        />
       )}
       {tab === 'subtitles' && (
         <AutoSubtitlePanel

@@ -36,7 +36,7 @@ jobs:
 
       - name: Build static site for GitHub Pages
         env:
-          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_BASE_PATH: ./
         run: |
           npx vite build
           touch dist/.nojekyll
