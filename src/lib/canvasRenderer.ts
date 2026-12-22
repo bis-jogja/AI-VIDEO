@@ -56,6 +56,19 @@ function easeOutBack(t: number): number {
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 }
 
+function easeInOutExpo(t: number): number {
+  const x = Math.max(0, Math.min(1, t));
+  if (x === 0) return 0;
+  if (x === 1) return 1;
+  return x < 0.5 ? Math.pow(2, 20 * x - 10) / 2 : (2 - Math.pow(2, -20 * x + 10)) / 2;
+}
+
+function applyTransitionEasing(t: number, easing?: SceneItem['transitionEasing']): number {
+  if (easing === 'snappy') return easeOutBack(t);
+  if (easing === 'dramatic') return easeInOutExpo(t);
+  return easeOutCubic(t);
+}
+
 function wrapTextLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   if (!text) return [];
   const words = text.split(/\s+/);
@@ -106,33 +119,73 @@ export function renderSceneFrame({
   ctx.save();
   ctx.clearRect(0, 0, width, height);
 
-  // Transition transform
-  const transitionWindow = 0.14;
+  // Transition transform & cinematic overlay state
+  const effDur = Math.max(1, scene.durationSec / (scene.speed || 1));
+  const rawTransSec = Math.max(0.18, Math.min(1.5, scene.transitionDuration ?? 0.55));
+  const transitionWindow = Math.min(0.45, rawTransSec / effDur);
   let transAlpha = 1;
   let transOffsetX = 0;
   let transScale = 1;
+  let transRotate = 0;
+  let transBlurPx = 0;
   let flashAlpha = 0;
+  let activeTp = 1;
+  const inTransition = p < transitionWindow && scene.transition !== 'cut';
 
-  if (p < transitionWindow && scene.transition !== 'cut') {
-    const tp = easeOutCubic(p / transitionWindow);
+  if (inTransition) {
+    const linearTp = Math.max(0, Math.min(1, p / transitionWindow));
+    const tp = Math.max(0, Math.min(1.15, applyTransitionEasing(linearTp, scene.transitionEasing)));
+    activeTp = linearTp;
+
     if (scene.transition === 'fade') {
-      transAlpha = tp;
+      transAlpha = Math.min(1, tp);
     } else if (scene.transition === 'slide-left') {
       transOffsetX = (1 - tp) * width * 0.28;
-      transAlpha = 0.35 + tp * 0.65;
+      transAlpha = Math.min(1, 0.35 + linearTp * 0.65);
     } else if (scene.transition === 'slide-right') {
       transOffsetX = -(1 - tp) * width * 0.28;
-      transAlpha = 0.35 + tp * 0.65;
+      transAlpha = Math.min(1, 0.35 + linearTp * 0.65);
     } else if (scene.transition === 'zoom') {
       transScale = 1.18 - 0.18 * tp;
-      transAlpha = 0.4 + tp * 0.6;
+      transAlpha = Math.min(1, 0.4 + linearTp * 0.6);
     } else if (scene.transition === 'flash') {
-      flashAlpha = (1 - tp) * 0.72;
+      flashAlpha = (1 - linearTp) * 0.72;
+    } else if (scene.transition === 'spin-zoom') {
+      transScale = 0.55 + 0.45 * tp;
+      transRotate = (1 - tp) * 0.22;
+      transAlpha = Math.min(1, 0.25 + linearTp * 0.75);
+    } else if (scene.transition === 'whip-pan') {
+      transOffsetX = (1 - tp) * width * 0.62;
+      transBlurPx = (1 - linearTp) * 14;
+      transAlpha = Math.min(1, 0.5 + linearTp * 0.5);
+    } else if (scene.transition === 'blur-dissolve') {
+      transBlurPx = (1 - linearTp) * 20;
+      transScale = 1.06 - 0.06 * tp;
+      transAlpha = Math.min(1, 0.15 + linearTp * 0.85);
+    } else if (scene.transition === 'glitch-split') {
+      const jitter = Math.sin(linearTp * 52) * (1 - linearTp);
+      transOffsetX = jitter * width * 0.06;
+    } else if (scene.transition === 'wipe-left') {
+      ctx.beginPath();
+      ctx.rect(0, 0, Math.max(2, width * linearTp), height);
+      ctx.clip();
+    } else if (scene.transition === 'wipe-circle') {
+      const maxR = Math.hypot(width / 2, height / 2);
+      ctx.beginPath();
+      ctx.arc(width / 2, height / 2, Math.max(4, maxR * Math.min(1, tp)), 0, Math.PI * 2);
+      ctx.clip();
+    } else if (scene.transition === 'light-leak') {
+      transAlpha = Math.min(1, 0.35 + linearTp * 0.65);
+      transScale = 1.04 - 0.04 * linearTp;
     }
   }
 
   ctx.globalAlpha = transAlpha;
+  if (transBlurPx > 0.4) {
+    ctx.filter = `blur(${transBlurPx.toFixed(1)}px)`;
+  }
   ctx.translate(width / 2 + transOffsetX, height / 2);
+  if (Math.abs(transRotate) > 0.001) ctx.rotate(transRotate);
   ctx.scale(transScale, transScale);
   ctx.translate(-width / 2, -height / 2);
 
@@ -296,11 +349,52 @@ export function renderSceneFrame({
   ctx.fillRect(0, height - Math.max(4, 5 * scaleFactor), width * p, Math.max(4, 5 * scaleFactor));
   ctx.restore();
 
-  // Flash transition overlay
-  if (flashAlpha > 0.01) {
+  // Advanced cinematic transition overlays
+  if (inTransition) {
     ctx.save();
-    ctx.fillStyle = `rgba(255,255,255,${flashAlpha})`;
-    ctx.fillRect(0, 0, width, height);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.filter = 'none';
+    ctx.globalAlpha = 1;
+
+    if (flashAlpha > 0.01) {
+      ctx.fillStyle = `rgba(255,255,255,${flashAlpha})`;
+      ctx.fillRect(0, 0, width, height);
+    } else if (scene.transition === 'wipe-left') {
+      const edgeX = width * activeTp;
+      const edgeGlow = ctx.createLinearGradient(edgeX - 40, 0, edgeX + 16, 0);
+      edgeGlow.addColorStop(0, 'rgba(255,255,255,0)');
+      edgeGlow.addColorStop(0.7, `${scene.accentColor || '#6366f1'}cc`);
+      edgeGlow.addColorStop(1, 'rgba(255,255,255,0.9)');
+      ctx.fillStyle = edgeGlow;
+      ctx.fillRect(edgeX - 40, 0, 56, height);
+    } else if (scene.transition === 'light-leak') {
+      const leakX = width * (-0.2 + activeTp * 1.4);
+      const leakGrad = ctx.createRadialGradient(leakX, height * 0.45, 0, leakX, height * 0.45, width * 0.55);
+      const strength = Math.sin(activeTp * Math.PI);
+      leakGrad.addColorStop(0, `rgba(255, 210, 120, ${0.82 * strength})`);
+      leakGrad.addColorStop(0.45, `rgba(249, 115, 22, ${0.46 * strength})`);
+      leakGrad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      ctx.fillStyle = leakGrad;
+      ctx.fillRect(0, 0, width, height);
+    } else if (scene.transition === 'cinema-curtain') {
+      const barH = (height / 2) * Math.max(0, 1 - easeOutCubic(activeTp));
+      ctx.fillStyle = '#020617';
+      ctx.fillRect(0, 0, width, barH);
+      ctx.fillRect(0, height - barH, width, barH);
+    } else if (scene.transition === 'glitch-split') {
+      const intensity = 1 - activeTp;
+      ctx.globalCompositeOperation = 'screen';
+      ctx.fillStyle = `rgba(34, 211, 238, ${0.26 * intensity})`;
+      ctx.fillRect(Math.sin(activeTp * 45) * width * 0.08, height * 0.22, width, height * 0.14);
+      ctx.fillStyle = `rgba(244, 63, 94, ${0.26 * intensity})`;
+      ctx.fillRect(-Math.cos(activeTp * 38) * width * 0.08, height * 0.58, width, height * 0.16);
+    } else if (scene.transition === 'whip-pan') {
+      ctx.fillStyle = `rgba(255,255,255,${(1 - activeTp) * 0.18})`;
+      for (let i = 0; i < 6; i++) {
+        ctx.fillRect(0, height * (0.12 + i * 0.15), width, 3 + (i % 2) * 4);
+      }
+    }
+
     ctx.restore();
   }
 

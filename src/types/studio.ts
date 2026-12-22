@@ -4,7 +4,22 @@ export type ExportResolution = '720p' | '1080p' | '1440p' | '2160p';
 export type ColorFilter = 'natural' | 'warm-cinema' | 'cool-noir' | 'vintage' | 'hdr-crisp' | 'high-contrast';
 export type SoundtrackPreset = 'none' | 'ambient-pad' | 'lofi-calm' | 'upbeat-synth' | 'cinematic-drone';
 export type TextAnimation = 'fade' | 'slide-up' | 'typewriter' | 'zoom-pop' | 'bounce' | 'none';
-export type TransitionType = 'fade' | 'slide-left' | 'slide-right' | 'zoom' | 'flash' | 'cut';
+export type TransitionType =
+  | 'fade'
+  | 'slide-left'
+  | 'slide-right'
+  | 'zoom'
+  | 'flash'
+  | 'cut'
+  | 'wipe-left'
+  | 'wipe-circle'
+  | 'spin-zoom'
+  | 'whip-pan'
+  | 'glitch-split'
+  | 'light-leak'
+  | 'cinema-curtain'
+  | 'blur-dissolve';
+export type TransitionEasing = 'smooth' | 'snappy' | 'dramatic';
 export type ParticleEffect = 'none' | 'orbs' | 'confetti' | 'rays' | 'rain' | 'grain';
 export type MotionPreset = 'ken-burns' | 'pan-right' | 'pan-left' | 'pulse' | 'shake' | 'static';
 export type SocialPlatform =
@@ -29,6 +44,8 @@ export interface SceneItem {
   fontSize: number;
   textAnimation: TextAnimation;
   transition: TransitionType;
+  transitionDuration?: number;
+  transitionEasing?: TransitionEasing;
   effect: ParticleEffect;
   motion: MotionPreset;
   speed: number;

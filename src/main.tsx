@@ -5,7 +5,15 @@ import './index.css';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => undefined);
+    if ('caches' in window) {
+      void caches.keys().then((keys) =>
+        Promise.all(keys.filter((k) => k.startsWith('karsastudio')).map((k) => caches.delete(k)))
+      );
+    }
+    void navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .then((reg) => reg.update().catch(() => undefined))
+      .catch(() => undefined);
   });
 }
 

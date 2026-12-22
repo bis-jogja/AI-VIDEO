@@ -36,6 +36,7 @@ import { createDefaultScene } from '../lib/defaultData';
 import { TranslationStrings } from '../lib/i18n';
 import { makeSafeId } from '../lib/firebase';
 import { IntroTemplatesSection } from './IntroTemplatesSection';
+import { TransitionsPanel } from './TransitionsPanel';
 
 interface VideoEditorViewProps {
   t: TranslationStrings;
@@ -72,7 +73,7 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
   onSaveProject,
 }) => {
   const [activeSceneId, setActiveSceneId] = useState<string>(project.scenes[0]?.id || '');
-  const [inspectorTab, setInspectorTab] = useState<'scene' | 'motion' | 'audio' | 'export'>('scene');
+  const [inspectorTab, setInspectorTab] = useState<'scene' | 'motion' | 'transitions' | 'audio' | 'export'>('scene');
   const [isPlaying, setIsPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [playheadSec, setPlayheadSec] = useState(0);
@@ -171,17 +172,27 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playheadSec, activeScene, project.colorFilter, brightness, contrast, saturation, previewDims, isPlaying]);
 
-  function getSceneProgressForActive(sec: number) {
+  function getSceneStartTime(index: number) {
     let acc = 0;
-    for (let i = 0; i < activeSceneIndex; i++) {
+    for (let i = 0; i < index && i < project.scenes.length; i++) {
       acc += Math.max(1, project.scenes[i].durationSec / (project.scenes[i].speed || 1));
     }
+    return acc;
+  }
+
+  function getSceneProgressForActive(sec: number) {
+    const acc = getSceneStartTime(activeSceneIndex);
     const effDur = Math.max(1, (activeScene?.durationSec || 4) / (activeScene?.speed || 1));
     if (sec >= acc && sec <= acc + effDur) {
       return (sec - acc) / effDur;
     }
     return 0.35;
   }
+
+  const handlePreviewActiveTransition = () => {
+    setPlayheadSec(getSceneStartTime(activeSceneIndex));
+    setIsPlaying(true);
+  };
 
   // Real-time playback loop + royalty-free Web Audio playback
   useEffect(() => {
@@ -742,10 +753,11 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
 
         {/* Right Inspector Panel */}
         <aside className="lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-4">
-          <div className="grid grid-cols-4 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg">
+          <div className="grid grid-cols-5 gap-1 p-1 bg-slate-100 dark:bg-slate-950 rounded-lg">
             {[
               { id: 'scene', label: 'Adegan' },
               { id: 'motion', label: 'Animasi' },
+              { id: 'transitions', label: 'Transisi' },
               { id: 'audio', label: 'Audio' },
               { id: 'export', label: 'Ekspor' },
             ].map((tab) => (
@@ -753,7 +765,7 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setInspectorTab(tab.id as typeof inspectorTab)}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                className={`py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
                   inspectorTab === tab.id
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -925,6 +937,14 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
                     <option value="slide-right">Slide Right</option>
                     <option value="zoom">Zoom</option>
                     <option value="flash">Flash</option>
+                    <option value="wipe-left">Wipe Cahaya</option>
+                    <option value="wipe-circle">Iris Reveal</option>
+                    <option value="cinema-curtain">Tirai Sinema</option>
+                    <option value="light-leak">Light Leak</option>
+                    <option value="blur-dissolve">Blur Dissolve</option>
+                    <option value="spin-zoom">Spin Zoom</option>
+                    <option value="whip-pan">Whip Pan</option>
+                    <option value="glitch-split">Glitch Split</option>
                     <option value="cut">Hard Cut</option>
                   </select>
                 </div>
@@ -1033,6 +1053,21 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {inspectorTab === 'transitions' && activeScene && (
+            <TransitionsPanel
+              scene={activeScene}
+              sceneCount={project.scenes.length}
+              onUpdateScene={updateActiveScene}
+              onApplyToAll={(patch) =>
+                onChangeProject({
+                  ...project,
+                  scenes: project.scenes.map((s) => ({ ...s, ...patch })),
+                })
+              }
+              onPreviewTransition={handlePreviewActiveTransition}
+            />
           )}
 
           {inspectorTab === 'audio' && (
