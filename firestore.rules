@@ -1,0 +1,290 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerUid(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidLang(lang) {
+      return lang in ['id', 'jv', 'su', 'min', 'ban', 'bug', 'en'];
+    }
+
+    // Startup connectivity check sentinel (read-only, no PII)
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'preferredLang', 'theme', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'preferredLang', 'theme', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() <= 100
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && isValidLang(data.preferredLang)
+        && data.theme in ['light', 'dark']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+        'ownerId', 'title', 'description', 'aspectRatio', 'resolution', 'fps',
+        'status', 'soundtrackPreset', 'colorFilter', 'language', 'thumbnailImage',
+        'copyrightSafe', 'durationSec', 'scenes', 'tags', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'title', 'description', 'aspectRatio', 'resolution', 'fps',
+        'status', 'soundtrackPreset', 'colorFilter', 'language', 'thumbnailImage',
+        'copyrightSafe', 'durationSec', 'scenes', 'tags', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+      && data.description is string && data.description.size() <= 1500
+      && data.aspectRatio in ['16:9', '9:16', '1:1', '4:5']
+      && data.resolution in ['720p', '1080p', '1440p', '2160p']
+      && data.fps is int && data.fps >= 24 && data.fps <= 60
+      && data.status in ['draft', 'ready', 'published']
+      && data.soundtrackPreset is string && data.soundtrackPreset.size() <= 60
+      && data.colorFilter is string && data.colorFilter.size() <= 60
+      && data.language is string && data.language.size() <= 16
+      && data.thumbnailImage is string && data.thumbnailImage.size() <= 500
+      && data.copyrightSafe is bool
+      && data.durationSec is number && data.durationSec >= 1 && data.durationSec <= 3600
+      && data.scenes is list && data.scenes.size() <= 20 && (data.scenes.size() == 0 || data.scenes[0] is map)
+      && data.tags is list && data.tags.size() <= 30 && (data.tags.size() == 0 || data.tags[0] is string)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSchedule(data) {
+      return data.keys().hasAll([
+        'ownerId', 'title', 'platform', 'scheduledAt', 'timezone',
+        'caption', 'hashtags', 'status', 'optimalSlot', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'title', 'platform', 'scheduledAt', 'timezone',
+        'caption', 'hashtags', 'status', 'optimalSlot', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+      && data.platform in ['YouTube', 'YouTube Shorts', 'TikTok', 'Instagram Reels', 'Facebook Reels', 'X']
+      && data.scheduledAt is string && data.scheduledAt.size() <= 64
+      && data.timezone in ['WIB', 'WITA', 'WIT']
+      && data.caption is string && data.caption.size() <= 1500
+      && data.hashtags is string && data.hashtags.size() <= 400
+      && data.status in ['scheduled', 'published', 'draft']
+      && data.optimalSlot is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAbTest(data) {
+      return data.keys().hasAll([
+        'ownerId', 'name', 'variantATitle', 'variantBTitle',
+        'variantAColor', 'variantBColor', 'impressionsA', 'clicksA',
+        'impressionsB', 'clicksB', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'name', 'variantATitle', 'variantBTitle',
+        'variantAColor', 'variantBColor', 'impressionsA', 'clicksA',
+        'impressionsB', 'clicksB', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+      && data.variantATitle is string && data.variantATitle.size() >= 1 && data.variantATitle.size() <= 140
+      && data.variantBTitle is string && data.variantBTitle.size() >= 1 && data.variantBTitle.size() <= 140
+      && data.variantAColor is string && data.variantAColor.size() <= 32
+      && data.variantBColor is string && data.variantBColor.size() <= 32
+      && data.impressionsA is int && data.impressionsA >= 0
+      && data.clicksA is int && data.clicksA >= 0 && data.clicksA <= data.impressionsA
+      && data.impressionsB is int && data.impressionsB >= 0
+      && data.clicksB is int && data.clicksB >= 0 && data.clicksB <= data.impressionsB
+      && data.status in ['running', 'completed']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll([
+        'ownerId', 'videoTitle', 'authorName', 'commentText', 'sentiment',
+        'sentimentReason', 'aiReply', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'videoTitle', 'authorName', 'commentText', 'sentiment',
+        'sentimentReason', 'aiReply', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.videoTitle is string && data.videoTitle.size() <= 140
+      && data.authorName is string && data.authorName.size() <= 80
+      && data.commentText is string && data.commentText.size() >= 1 && data.commentText.size() <= 1000
+      && data.sentiment in ['positive', 'neutral', 'negative']
+      && data.sentimentReason is string && data.sentimentReason.size() <= 300
+      && data.aiReply is string && data.aiReply.size() <= 1000
+      && data.status in ['pending', 'replied']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkflow(data) {
+      return data.keys().hasAll([
+        'ownerId', 'name', 'niche', 'language', 'videoCount',
+        'steps', 'lastRunSummary', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'name', 'niche', 'language', 'videoCount',
+        'steps', 'lastRunSummary', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+      && data.niche is string && data.niche.size() <= 120
+      && data.language is string && data.language.size() <= 16
+      && data.videoCount is int && data.videoCount >= 1 && data.videoCount <= 20
+      && data.steps is list && data.steps.size() <= 12 && (data.steps.size() == 0 || data.steps[0] is map)
+      && data.lastRunSummary is string && data.lastRunSummary.size() <= 2000
+      && data.status in ['idle', 'completed']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Users: strict owner-only access
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwnerUid(userId);
+      allow list: if false;
+      allow create: if isVerified() && isValidId(userId) && isOwnerUid(userId)
+        && isValidUser(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isOwnerUid(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'preferredLang', 'theme', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Projects: strict owner isolation
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(projectId) && existing().ownerId == request.auth.uid
+        && isValidProject(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'aspectRatio', 'resolution', 'fps', 'status',
+          'soundtrackPreset', 'colorFilter', 'language', 'thumbnailImage',
+          'copyrightSafe', 'durationSec', 'scenes', 'tags', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Schedules: strict owner isolation
+    match /schedules/{scheduleId} {
+      allow get: if isSignedIn() && isValidId(scheduleId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(scheduleId)
+        && isValidSchedule(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(scheduleId) && existing().ownerId == request.auth.uid
+        && isValidSchedule(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'platform', 'scheduledAt', 'timezone', 'caption', 'hashtags', 'status', 'optimalSlot', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(scheduleId) && existing().ownerId == request.auth.uid;
+    }
+
+    // A/B Tests: strict owner isolation + terminal lock on completed status
+    match /abTests/{testId} {
+      allow get: if isSignedIn() && isValidId(testId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(testId)
+        && isValidAbTest(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(testId) && existing().ownerId == request.auth.uid
+        && existing().status != 'completed'
+        && isValidAbTest(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['impressionsA', 'clicksA', 'impressionsB', 'clicksB', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        );
+      allow delete: if isVerified() && isValidId(testId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Comments: strict owner isolation
+    match /comments/{commentId} {
+      allow get: if isSignedIn() && isValidId(commentId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(commentId)
+        && isValidComment(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(commentId) && existing().ownerId == request.auth.uid
+        && isValidComment(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sentiment', 'sentimentReason', 'aiReply', 'status', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(commentId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Flow Workflows: strict owner isolation
+    match /workflows/{workflowId} {
+      allow get: if isSignedIn() && isValidId(workflowId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified() && isValidId(workflowId)
+        && isValidWorkflow(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(workflowId) && existing().ownerId == request.auth.uid
+        && isValidWorkflow(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'niche', 'language', 'videoCount', 'steps', 'lastRunSummary', 'status', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(workflowId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

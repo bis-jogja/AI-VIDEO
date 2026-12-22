@@ -1,0 +1,135 @@
+import {
+  AspectRatio,
+  LanguageCode,
+  MotionPreset,
+  ParticleEffect,
+  SocialTeaserItem,
+  TextAnimation,
+  TransitionType,
+  TranslationBundleItem,
+  TrendTopicItem,
+  YouTubeSeoResult,
+} from '../types/studio';
+
+async function postJson<T>(url: string, body: Record<string, unknown>): Promise<T> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || `Permintaan gagal (${response.status})`);
+  }
+  return data as T;
+}
+
+export interface GeneratedStoryboard {
+  title: string;
+  description: string;
+  tags: string[];
+  copyrightNotes: string;
+  scenes: Array<{
+    headline: string;
+    subtitle: string;
+    durationSec: number;
+    mediaIndex: number;
+    textAnimation: TextAnimation;
+    transition: TransitionType;
+    effect: ParticleEffect;
+    motion: MotionPreset;
+    stickerLabel: string;
+  }>;
+}
+
+export interface BatchGeneratedResponse {
+  batchSummary: string;
+  videos: Array<{
+    title: string;
+    hook: string;
+    description: string;
+    bestUploadTime: string;
+    mediaIndex: number;
+    tags: string[];
+    scenes: Array<{
+      headline: string;
+      subtitle: string;
+      durationSec: number;
+    }>;
+  }>;
+}
+
+export function generateStoryboard(params: {
+  topic: string;
+  language: LanguageCode;
+  sceneCount: number;
+  tone: string;
+  aspectRatio: AspectRatio;
+}) {
+  return postJson<GeneratedStoryboard>('/api/ai/storyboard', params);
+}
+
+export function generateBatchVideos(params: {
+  niche: string;
+  language: LanguageCode;
+  count: number;
+  aspectRatio: AspectRatio;
+  style: string;
+}) {
+  return postJson<BatchGeneratedResponse>('/api/ai/batch-generate', params);
+}
+
+export function generateYouTubeSeo(params: {
+  topic: string;
+  script: string;
+  language: LanguageCode;
+}) {
+  return postJson<YouTubeSeoResult>('/api/ai/youtube-seo', params);
+}
+
+export function generateTrends(params: {
+  niche: string;
+  region: string;
+  language: LanguageCode;
+}) {
+  return postJson<{ overview: string; topics: TrendTopicItem[] }>('/api/ai/trends', params);
+}
+
+export function analyzeCommentWithAi(params: {
+  commentText: string;
+  videoTitle: string;
+  authorName: string;
+  language: LanguageCode;
+}) {
+  return postJson<{
+    sentiment: 'positive' | 'neutral' | 'negative';
+    sentimentReason: string;
+    aiReply: string;
+  }>('/api/ai/comment-assistant', params);
+}
+
+export function translateContentBundle(params: {
+  title: string;
+  script: string;
+  cta: string;
+  targets: LanguageCode[];
+}) {
+  return postJson<{ translations: TranslationBundleItem[] }>('/api/ai/translate', params);
+}
+
+export function generateSocialTeasers(params: {
+  title: string;
+  summary: string;
+  language: LanguageCode;
+}) {
+  return postJson<{ teasers: SocialTeaserItem[] }>('/api/ai/social-teasers', params);
+}
+
+export function runFlowStepAi(params: {
+  stepType: string;
+  niche: string;
+  language: LanguageCode;
+  videoCount: number;
+}) {
+  return postJson<{ headline: string; summary: string; items: string[] }>('/api/ai/flow-step', params);
+}

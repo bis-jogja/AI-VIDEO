@@ -1,0 +1,6 @@
+{
+  "name": "KarsaStudio",
+  "description": "Studio animasi, editor video hingga 4K tanpa tanda air, alat kreatif AI, otomatisasi alur kerja, dan analitik YouTube terpadu dengan dukungan multi-bahasa Indonesia dan sinkronisasi offline-online.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,200 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Creator account preferences synced across devices without storing sensitive PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "preferredLang": { "type": "string", "enum": ["id", "jv", "su", "min", "ban", "bug", "en"] },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "preferredLang", "theme", "createdAt", "updatedAt"]
+    },
+    "StudioProject": {
+      "title": "StudioProject",
+      "description": "Animation and video editing project with bounded scene sequence.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "aspectRatio": { "type": "string", "enum": ["16:9", "9:16", "1:1", "4:5"] },
+        "resolution": { "type": "string", "enum": ["720p", "1080p", "1440p", "2160p"] },
+        "fps": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "ready", "published"] },
+        "soundtrackPreset": { "type": "string", "maxLength": 60 },
+        "colorFilter": { "type": "string", "maxLength": 60 },
+        "language": { "type": "string", "maxLength": 16 },
+        "thumbnailImage": { "type": "string", "maxLength": 500 },
+        "copyrightSafe": { "type": "boolean" },
+        "durationSec": { "type": "number" },
+        "scenes": { "type": "array" },
+        "tags": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "description",
+        "aspectRatio",
+        "resolution",
+        "fps",
+        "status",
+        "soundtrackPreset",
+        "colorFilter",
+        "language",
+        "thumbnailImage",
+        "copyrightSafe",
+        "durationSec",
+        "scenes",
+        "tags",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScheduledPost": {
+      "title": "ScheduledPost",
+      "description": "Scheduled video upload and social teaser distribution entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "platform": { "type": "string", "enum": ["YouTube", "YouTube Shorts", "TikTok", "Instagram Reels", "Facebook Reels", "X"] },
+        "scheduledAt": { "type": "string", "maxLength": 64 },
+        "timezone": { "type": "string", "enum": ["WIB", "WITA", "WIT"] },
+        "caption": { "type": "string", "maxLength": 1500 },
+        "hashtags": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["scheduled", "published", "draft"] },
+        "optimalSlot": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "platform", "scheduledAt", "timezone", "caption", "hashtags", "status", "optimalSlot", "createdAt", "updatedAt"]
+    },
+    "AbTest": {
+      "title": "AbTest",
+      "description": "YouTube title and thumbnail A/B experiment tracked by the creator.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "variantATitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "variantBTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "variantAColor": { "type": "string", "maxLength": 32 },
+        "variantBColor": { "type": "string", "maxLength": 32 },
+        "impressionsA": { "type": "integer" },
+        "clicksA": { "type": "integer" },
+        "impressionsB": { "type": "integer" },
+        "clicksB": { "type": "integer" },
+        "status": { "type": "string", "enum": ["running", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "variantATitle",
+        "variantBTitle",
+        "variantAColor",
+        "variantBColor",
+        "impressionsA",
+        "clicksA",
+        "impressionsB",
+        "clicksB",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommentEntry": {
+      "title": "CommentEntry",
+      "description": "Viewer comment analyzed for sentiment with AI-generated reply.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "videoTitle": { "type": "string", "maxLength": 140 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "commentText": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "sentiment": { "type": "string", "enum": ["positive", "neutral", "negative"] },
+        "sentimentReason": { "type": "string", "maxLength": 300 },
+        "aiReply": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "replied"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "videoTitle",
+        "authorName",
+        "commentText",
+        "sentiment",
+        "sentimentReason",
+        "aiReply",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FlowWorkflow": {
+      "title": "FlowWorkflow",
+      "description": "Saved automated content pipeline built in Flow Automation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "niche": { "type": "string", "maxLength": 120 },
+        "language": { "type": "string", "maxLength": 16 },
+        "videoCount": { "type": "integer" },
+        "steps": { "type": "array" },
+        "lastRunSummary": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["idle", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "niche",
+        "language",
+        "videoCount",
+        "steps",
+        "lastRunSummary",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only creator preference profile."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/StudioProject" },
+      "description": "Owner-only video and animation projects."
+    },
+    "/schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/ScheduledPost" },
+      "description": "Owner-only scheduled posts and teasers."
+    },
+    "/abTests/{testId}": {
+      "schema": { "$ref": "#/entities/AbTest" },
+      "description": "Owner-only YouTube A/B testing experiments."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/CommentEntry" },
+      "description": "Owner-only analyzed viewer comments and reply drafts."
+    },
+    "/workflows/{workflowId}": {
+      "schema": { "$ref": "#/entities/FlowWorkflow" },
+      "description": "Owner-only saved Google Flow automation pipelines."
+    }
+  }
+}
