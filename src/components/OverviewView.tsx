@@ -282,8 +282,28 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         </form>
 
         {error && (
-          <div className="p-3.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-sm text-red-700 dark:text-red-300">
-            {error}
+          <div className="p-4 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/35 text-sm text-amber-900 dark:text-amber-200 space-y-3">
+            <p>{error}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('editor')}
+                className="px-3.5 py-1.5 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium hover:bg-slate-800 dark:hover:bg-white inline-flex items-center gap-1.5"
+              >
+                <Film className="w-3.5 h-3.5" />
+                Buat Video di Editor Sekarang
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const el = document.getElementById('intro-templates-section');
+                  el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="px-3.5 py-1.5 rounded-md border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-amber-900/40 text-xs font-medium"
+              >
+                Pilih Template Intro 4K
+              </button>
+            </div>
           </div>
         )}
         {summary && (
@@ -294,6 +314,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       </section>
 
       {/* 4K Cinematic Intro Templates */}
+      <div id="intro-templates-section">
       <IntroTemplatesSection
         ownerId={ownerId}
         language={language}
@@ -303,6 +324,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         }}
         onSaveTemplateOnly={onSaveProject}
       />
+      </div>
 
       {/* Saved Projects Library */}
       <section className="space-y-4">

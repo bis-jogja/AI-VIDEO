@@ -421,7 +421,17 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
             </button>
 
             {sbError && (
-              <p className="text-xs text-red-600 dark:text-red-400">{sbError}</p>
+              <div className="rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/35 p-3 space-y-2 text-xs text-amber-900 dark:text-amber-200">
+                <p>{sbError}</p>
+                <button
+                  type="button"
+                  onClick={() => onSendProjectToEditor(activeProject)}
+                  className="px-3 py-1.5 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-medium inline-flex items-center gap-1"
+                >
+                  Langsung Edit di Video Editor
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
             )}
           </form>
 
