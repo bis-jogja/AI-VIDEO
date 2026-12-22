@@ -59,7 +59,7 @@ export const ScheduleSocialView: React.FC<ScheduleSocialViewProps> = ({
   const [scheduledAt, setScheduledAt] = useState('2026-12-25T19:00');
   const [timezone, setTimezone] = useState<'WIB' | 'WITA' | 'WIT'>('WIB');
   const [caption, setCaption] = useState('');
-  const [hashtags, setHashtags] = useState('#KarsaStudio #KreatorIndonesia');
+  const [hashtags, setHashtags] = useState('#CelengKonten #KreatorIndonesia');
 
   const [teaserTitle, setTeaserTitle] = useState('Pesona Nusantara 4K — Episode 1');
   const [teaserSummary, setTeaserSummary] = useState('Perjalanan visual dari Jakarta senja menuju Raja Ampat.');

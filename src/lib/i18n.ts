@@ -46,7 +46,7 @@ export interface TranslationStrings {
 
 const DICTIONARY: Record<LanguageCode, TranslationStrings> = {
   id: {
-    brand: 'KarsaStudio',
+    brand: 'Celeng Konten',
     navOverview: 'Beranda',
     navEditor: 'Editor Video',
     navAiStudio: 'Studio AI',
@@ -79,7 +79,7 @@ const DICTIONARY: Record<LanguageCode, TranslationStrings> = {
     copyrightSafeLabel: 'Audio bebas hak cipta bawaan aktif',
   },
   jv: {
-    brand: 'KarsaStudio',
+    brand: 'Celeng Konten',
     navOverview: 'Ngarep',
     navEditor: 'Editor Video',
     navAiStudio: 'Studio AI',
@@ -112,7 +112,7 @@ const DICTIONARY: Record<LanguageCode, TranslationStrings> = {
     copyrightSafeLabel: 'Audio aman hak cipta aktif',
   },
   su: {
-    brand: 'KarsaStudio',
+    brand: 'Celeng Konten',
     navOverview: 'Tepas',
     navEditor: 'Editor Video',
     navAiStudio: 'Studio AI',
@@ -145,7 +145,7 @@ const DICTIONARY: Record<LanguageCode, TranslationStrings> = {
     copyrightSafeLabel: 'Audio bébas hak cipta aktip',
   },
   min: {
-    brand: 'KarsaStudio',
+    brand: 'Celeng Konten',
     navOverview: 'Barando',
     navEditor: 'Editor Video',
     navAiStudio: 'Studio AI',
@@ -178,7 +178,7 @@ const DICTIONARY: Record<LanguageCode, TranslationStrings> = {
     copyrightSafeLabel: 'Audio aman hak cipta aktif',
   },
   ban: {
-    brand: 'KarsaStudio',
+    brand: 'Celeng Konten',
     navOverview: 'Pemahbah',
     navEditor: 'Editor Video',
     navAiStudio: 'Studio AI',
@@ -211,7 +211,7 @@ const DICTIONARY: Record<LanguageCode, TranslationStrings> = {
     copyrightSafeLabel: 'Audio aman hak cipta aktif',
   },
   bug: {
-    brand: 'KarsaStudio',
+    brand: 'Celeng Konten',
     navOverview: 'Mula',
     navEditor: 'Editor Video',
     navAiStudio: 'Studio AI',
@@ -244,7 +244,7 @@ const DICTIONARY: Record<LanguageCode, TranslationStrings> = {
     copyrightSafeLabel: 'Audio aman hak cipta aktif',
   },
   en: {
-    brand: 'KarsaStudio',
+    brand: 'Celeng Konten',
     navOverview: 'Overview',
     navEditor: 'Video Editor',
     navAiStudio: 'AI Studio',

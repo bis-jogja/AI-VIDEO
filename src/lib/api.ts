@@ -133,3 +133,21 @@ export function runFlowStepAi(params: {
 }) {
   return postJson<{ headline: string; summary: string; items: string[] }>('/api/ai/flow-step', params);
 }
+
+export function getAudioEnhanceRecommendation(params: {
+  sourceName: string;
+  durationSec: number;
+  peakDb: number;
+  rmsDb: number;
+  noiseFloorDb: number;
+  snrDb: number;
+  language: LanguageCode;
+}) {
+  return postJson<{
+    noiseReduction: number;
+    vocalClarity: number;
+    rumbleCutHz: number;
+    compression: number;
+    summary: string;
+  }>('/api/ai/audio-enhance-plan', params);
+}

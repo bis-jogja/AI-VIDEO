@@ -307,20 +307,27 @@ export default function App() {
   const activeNavLabel = navItems.find((n) => n.id === workspace)?.label || t.brand;
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen flex bg-[#FAFAFB] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 transition-colors">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70">
-        <div className="h-16 px-5 flex items-center border-b border-slate-200 dark:border-slate-800">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0F1420]">
+        <div className="h-16 px-5 flex items-center border-b border-slate-200/80 dark:border-slate-800/80">
           <button
             type="button"
             onClick={() => setWorkspace('overview')}
-            className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 group"
           >
-            {t.brand}
+            <img
+              src="/icon.svg"
+              alt="Celeng Konten"
+              className="w-7 h-7 rounded-lg shrink-0"
+            />
+            <span className="font-display text-[17px] font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+              {t.brand}
+            </span>
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
+        <nav className="flex-1 px-3 py-4 space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = workspace === item.id;
@@ -329,10 +336,10 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setWorkspace(item.id)}
-                className={`w-full px-3.5 py-2.5 rounded-lg text-sm font-medium flex items-center gap-3 transition-colors whitespace-nowrap ${
+                className={`w-full px-3.5 py-2.5 rounded-xl text-[13.5px] font-medium flex items-center gap-3 transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-slate-100'
+                    ? 'bg-slate-900 text-white dark:bg-indigo-500/15 dark:text-indigo-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -342,15 +349,15 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-2">
+        <div className="p-4 border-t border-slate-200/80 dark:border-slate-800/80 space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-2 font-medium text-slate-700 dark:text-slate-300">
             {isOnline ? <Wifi className="w-3.5 h-3.5 text-emerald-500" /> : <WifiOff className="w-3.5 h-3.5 text-amber-500" />}
             <span>
               {isOnline ? t.online : t.offline} · {user ? t.synced : t.localMode}
             </span>
           </div>
-          <p className="text-[11px] leading-snug">
-            Otomatis menyimpan secara offline dan sinkron saat online.
+          <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-500">
+            Penyimpanan offline otomatis dengan sinkronisasi cloud.
           </p>
         </div>
       </aside>
@@ -402,7 +409,7 @@ export default function App() {
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Utility Header */}
-        <header className="h-16 px-4 lg:px-6 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/80 backdrop-blur flex items-center justify-between gap-4 sticky top-0 z-30">
+        <header className="h-16 px-4 lg:px-8 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-[#0F1420]/85 backdrop-blur-md flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"

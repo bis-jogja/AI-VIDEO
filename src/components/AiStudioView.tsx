@@ -28,6 +28,7 @@ import {
 import { LANGUAGE_OPTIONS } from '../lib/i18n';
 import { createDefaultScene } from '../lib/defaultData';
 import { makeSafeId } from '../lib/firebase';
+import { AudioCleanerPanel } from './AudioCleanerPanel';
 
 interface AiStudioViewProps {
   language: LanguageCode;
@@ -89,7 +90,7 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
   activeProject,
   onSendProjectToEditor,
 }) => {
-  const [tab, setTab] = useState<'storyboard' | 'thumbnail' | 'motion' | 'translate'>('storyboard');
+  const [tab, setTab] = useState<'storyboard' | 'audio' | 'thumbnail' | 'motion' | 'translate'>('storyboard');
 
   // Storyboard state
   const [topic, setTopic] = useState('5 Kebiasaan Pagi Kreator Sukses di Indonesia');
@@ -269,7 +270,7 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
     if (!canvas) return;
     const link = document.createElement('a');
     link.href = canvas.toDataURL('image/png');
-    link.download = 'karsastudio-thumbnail-1280x720.png';
+    link.download = 'celeng-konten-thumbnail-1280x720.png';
     link.click();
   };
 
@@ -307,13 +308,14 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
             Studio AI, Visual &amp; Bahasa
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Susun storyboard otomatis, desain thumbnail kontras tinggi, terapkan koreografi gerak, dan adaptasi ke bahasa daerah Nusantara.
+            Storyboard otomatis, pembersih bising audio &amp; penguat vokal AI, desainer thumbnail, koreografi gerak, dan bahasa Nusantara.
           </p>
         </div>
 
         <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg overflow-x-auto">
           {[
             { id: 'storyboard', label: 'Storyboard' },
+            { id: 'audio', label: 'Pembersih Audio' },
             { id: 'thumbnail', label: 'Thumbnail' },
             { id: 'motion', label: 'Koreografi' },
             { id: 'translate', label: 'Multi-Bahasa' },
@@ -740,6 +742,7 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
           </div>
         </div>
       )}
+      {tab === 'audio' && <AudioCleanerPanel language={language} />}
     </div>
   );
 };

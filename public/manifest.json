@@ -1,10 +1,10 @@
 {
-  "name": "KarsaStudio",
-  "short_name": "KarsaStudio",
-  "description": "Studio animasi, editor video 4K tanpa tanda air, alat AI, dan analitik YouTube terpadu.",
+  "name": "Celeng Konten",
+  "short_name": "Celeng Konten",
+  "description": "Studio animasi, editor video 4K tanpa tanda air, pembersih bising audio AI, dan analitik YouTube terpadu.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f172a",
+  "background_color": "#0B0F17",
   "theme_color": "#4f46e5",
   "orientation": "any",
   "icons": [

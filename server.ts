@@ -433,6 +433,38 @@ app.post('/api/ai/social-teasers', async (req: Request, res: Response) => {
   }
 });
 
+app.post('/api/ai/audio-enhance-plan', async (req: Request, res: Response) => {
+  try {
+    const sourceName = sanitizeString(req.body?.sourceName, 120, 'Rekaman Vokal');
+    const durationSec = Math.max(0.5, Math.min(7200, Number(req.body?.durationSec) || 5));
+    const peakDb = Number(req.body?.peakDb ?? -6);
+    const rmsDb = Number(req.body?.rmsDb ?? -22);
+    const noiseFloorDb = Number(req.body?.noiseFloorDb ?? -42);
+    const snrDb = Number(req.body?.snrDb ?? 18);
+    const language = getLangName(req.body?.language);
+
+    const data = await runStructuredJson(
+      `Berdasarkan pengukuran akustik rekaman audio "${sourceName}" (durasi ${durationSec} detik, peak ${peakDb} dBFS, RMS ${rmsDb} dBFS, noise floor ${noiseFloorDb} dBFS, SNR ${snrDb} dB), tentukan pengaturan optimal pembersih bising dan penguat vokal (noiseReduction 10-95, vocalClarity 10-95, rumbleCutHz 50-150, compression 10-95) serta berikan 1-2 kalimat saran praktis dalam ${language}.`,
+      'Anda adalah sound engineer mastering podcast & YouTube profesional. Rekomendasikan nilai DSP yang aman agar suara tetap alami tanpa terdengar robotik.',
+      {
+        type: 'object',
+        properties: {
+          noiseReduction: { type: 'integer' },
+          vocalClarity: { type: 'integer' },
+          rumbleCutHz: { type: 'integer' },
+          compression: { type: 'integer' },
+          summary: { type: 'string' },
+        },
+        required: ['noiseReduction', 'vocalClarity', 'rumbleCutHz', 'compression', 'summary'],
+      }
+    );
+
+    res.json(data);
+  } catch (error) {
+    handleApiError(res, error);
+  }
+});
+
 app.post('/api/ai/flow-step', async (req: Request, res: Response) => {
   try {
     const stepType = sanitizeString(req.body?.stepType, 40);
