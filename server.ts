@@ -19,7 +19,26 @@ const ai = new GoogleGenAI({
   httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
 });
 
+// Audio transcription requires v1beta (SDK 3.0+ defaults to v1).
+const audioAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: 'v1beta',
+  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+});
+
 const MODEL_NAME = 'gemini-helium';
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/mp3',
+  'audio/mpeg',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/webm',
+  'audio/ogg',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/m4a',
+  'audio/aac',
+]);
 
 const LANG_NAMES: Record<string, string> = {
   id: 'Bahasa Indonesia',
@@ -465,6 +484,111 @@ app.post('/api/ai/audio-enhance-plan', async (req: Request, res: Response) => {
   }
 });
 
+app.post('/api/ai/subtitles', async (req: Request, res: Response) => {
+  try {
+    const script = sanitizeString(req.body?.script, 4000);
+    const language = getLangName(req.body?.language);
+    const totalDurationSec = Math.min(600, Math.max(4, Number(req.body?.totalDurationSec) || 20));
+    const pacing = sanitizeString(req.body?.pacing, 20, 'normal');
+    const styleName = sanitizeString(req.body?.styleName, 60, 'Hormozi Pop');
+
+    if (!script) {
+      res.status(400).json({ error: 'Naskah atau transkrip audio wajib diisi terlebih dahulu.' });
+      return;
+    }
+
+    const pacingGuide =
+      pacing === 'fast'
+        ? 'Potongan sangat cepat (2-4 kata per baris, ritme Shorts/TikTok).'
+        : pacing === 'cinema'
+          ? 'Potongan santai dan rapi (6-10 kata per baris, ritme dokumenter/YouTube).'
+          : 'Potongan seimbang (4-7 kata per baris, mudah dibaca di layar ponsel dan desktop).';
+
+    const data = await runStructuredJson(
+      `Ubah naskah berikut menjadi daftar cue subtitle berwaktu (berurutan, tidak saling tumpang tindih, mulai dari 0 detik hingga sekitar ${totalDurationSec} detik) untuk gaya teks dinamis "${styleName}". Bahasa output: ${language}. ${pacingGuide}\n\nPilih 1 kata kunci paling kuat di setiap baris sebagai highlightWord (harus ada di dalam teks baris tersebut). Sertakan catatan gaya singkat (styleTip).\n\nNaskah:\n"""\n${script}\n"""`,
+      'Anda adalah editor subtitle dan motion typography profesional untuk YouTube, Reels, dan TikTok Indonesia. Buat jeda waktu yang realistis sesuai kecepatan baca alami penonton.',
+      {
+        type: 'object',
+        properties: {
+          styleTip: { type: 'string' },
+          cues: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                startSec: { type: 'number' },
+                endSec: { type: 'number' },
+                text: { type: 'string' },
+                highlightWord: { type: 'string' },
+              },
+              required: ['startSec', 'endSec', 'text', 'highlightWord'],
+            },
+          },
+        },
+        required: ['styleTip', 'cues'],
+      }
+    );
+
+    res.json(data);
+  } catch (error) {
+    handleApiError(res, error);
+  }
+});
+
+app.post(
+  '/api/ai/transcribe-audio',
+  express.json({ limit: '12mb' }),
+  async (req: Request, res: Response) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        throw new Error('GEMINI_API_KEY belum tersedia di server. Silakan periksa panel Settings > Secrets.');
+      }
+      const audioBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64.trim() : '';
+      const rawMime = sanitizeString(req.body?.mimeType, 40, 'audio/mp3').toLowerCase();
+      const mimeType = rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' ? 'audio/mp4' : rawMime;
+      const language = getLangName(req.body?.language);
+
+      if (!audioBase64) {
+        res.status(400).json({ error: 'Data file audio tidak ditemukan.' });
+        return;
+      }
+      if (!ALLOWED_AUDIO_MIMES.has(rawMime)) {
+        res.status(400).json({ error: 'Format audio tidak didukung. Gunakan MP3, WAV, WebM, OGG, atau M4A.' });
+        return;
+      }
+      if (audioBase64.length > 10_500_000) {
+        res.status(413).json({ error: 'Ukuran audio terlalu besar (maksimal ~7 MB).' });
+        return;
+      }
+
+      const interaction = await audioAi.interactions.create({
+        model: 'gemini-3.5-transcribe',
+        input: [
+          {
+            type: 'audio',
+            data: audioBase64,
+            mime_type: mimeType,
+          },
+          {
+            type: 'text',
+            text: `Transkripsikan ucapan di audio ini secara akurat dan rapi dalam ${language}. Tulis hanya teks transkrip tanpa komentar tambahan.`,
+          },
+        ],
+        store: false,
+      });
+
+      const transcript = interaction.output_text?.trim() || '';
+      if (!transcript) {
+        res.status(422).json({ error: 'Tidak ada ucapan yang terdeteksi pada file audio.' });
+        return;
+      }
+      res.json({ transcript });
+    } catch (error) {
+      handleApiError(res, error);
+    }
+  }
+);
+
 app.post('/api/ai/flow-step', async (req: Request, res: Response) => {
   try {
     const stepType = sanitizeString(req.body?.stepType, 40);
@@ -526,7 +650,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`KarsaStudio server listening on port ${PORT}`);
+    console.log(`Celeng Konten server listening on port ${PORT}`);
   });
 }
 

@@ -151,3 +151,38 @@ export function getAudioEnhanceRecommendation(params: {
     summary: string;
   }>('/api/ai/audio-enhance-plan', params);
 }
+
+export interface SubtitleCueItem {
+  id: string;
+  startSec: number;
+  endSec: number;
+  text: string;
+  highlightWord: string;
+}
+
+export function generateSubtitlesAi(params: {
+  script: string;
+  language: LanguageCode;
+  totalDurationSec: number;
+  pacing: 'fast' | 'normal' | 'cinema';
+  styleName: string;
+}) {
+  return postJson<{
+    styleTip: string;
+    cues: Array<{
+      startSec: number;
+      endSec: number;
+      text: string;
+      highlightWord: string;
+    }>;
+  }>('/api/ai/subtitles', params);
+}
+
+export function transcribeAudioFile(params: {
+  audioBase64: string;
+  mimeType: string;
+  language: LanguageCode;
+}) {
+  return postJson<{ transcript: string }>('/api/ai/transcribe-audio', params);
+}
+
