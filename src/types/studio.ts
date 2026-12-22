@@ -121,6 +121,7 @@ export interface FlowWorkflow {
 export type ActiveWorkspace =
   | 'overview'
   | 'editor'
+  | 'render-queue'
   | 'ai-studio'
   | 'flow'
   | 'youtube'
@@ -158,11 +159,14 @@ export interface TranslationBundleItem {
   cta: string;
 }
 
+const ASSET_BASE = (import.meta.env?.BASE_URL || '/').replace(/\/$/, '');
+const assetUrl = (p: string) => `${ASSET_BASE}/${p.replace(/^\/+/, '')}`;
+
 export const STUDIO_MEDIA = [
   {
     id: 'jakarta',
     label: 'Jakarta Senja',
-    url: '/src/assets/images/studio_hero_jakarta_1797943251218.jpg',
+    url: assetUrl('src/assets/images/studio_hero_jakarta_1797943251218.jpg'),
     accent: '#f59e0b',
     bgA: '#1e293b',
     bgB: '#7c2d12',
@@ -170,7 +174,7 @@ export const STUDIO_MEDIA = [
   {
     id: 'bali',
     label: 'Sawah Bali Pagi',
-    url: '/src/assets/images/studio_scene_nature_1797943249791.jpg',
+    url: assetUrl('src/assets/images/studio_scene_nature_1797943249791.jpg'),
     accent: '#10b981',
     bgA: '#064e3b',
     bgB: '#1e293b',
@@ -178,7 +182,7 @@ export const STUDIO_MEDIA = [
   {
     id: 'studio',
     label: 'Meja Sutradara',
-    url: '/src/assets/images/studio_scene_tech_1797943251102.jpg',
+    url: assetUrl('src/assets/images/studio_scene_tech_1797943251102.jpg'),
     accent: '#6366f1',
     bgA: '#0f172a',
     bgB: '#312e81',
@@ -186,7 +190,7 @@ export const STUDIO_MEDIA = [
   {
     id: 'raja-ampat',
     label: 'Raja Ampat',
-    url: '/src/assets/images/studio_scene_ocean_1797943252203.jpg',
+    url: assetUrl('src/assets/images/studio_scene_ocean_1797943252203.jpg'),
     accent: '#06b6d4',
     bgA: '#083344',
     bgB: '#0f172a',
@@ -194,7 +198,7 @@ export const STUDIO_MEDIA = [
   {
     id: 'kuliner',
     label: 'Kuliner Nusantara',
-    url: '/src/assets/images/studio_scene_culinary_1797943254071.jpg',
+    url: assetUrl('src/assets/images/studio_scene_culinary_1797943254071.jpg'),
     accent: '#f97316',
     bgA: '#431407',
     bgB: '#1c1917',

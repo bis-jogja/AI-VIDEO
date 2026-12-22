@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   BarChart3,
@@ -6,6 +6,7 @@ import {
   Film,
   Globe,
   Home,
+  Layers,
   LogIn,
   LogOut,
   Menu,
@@ -21,6 +22,7 @@ import {
   AbTest,
   ActiveWorkspace,
   CommentEntry,
+  ExportResolution,
   FlowWorkflow,
   LanguageCode,
   ScheduledPost,
@@ -54,6 +56,12 @@ import { AiStudioView } from './components/AiStudioView';
 import { FlowAutomationView } from './components/FlowAutomationView';
 import { YouTubeStudioView } from './components/YouTubeStudioView';
 import { ScheduleSocialView } from './components/ScheduleSocialView';
+import { RenderQueueView } from './components/RenderQueueView';
+import {
+  createRenderJob,
+  renderProjectToVideoBlob,
+  RenderQueueJob,
+} from './lib/batchRenderer';
 
 export default function App() {
   const [workspace, setWorkspace] = useState<ActiveWorkspace>('overview');
@@ -93,6 +101,141 @@ export default function App() {
   const [workflow, setWorkflow] = useState<FlowWorkflow>(() =>
     readLocalJson<FlowWorkflow>(LOCAL_KEYS.workflow, STARTER_WORKFLOW)
   );
+  const [renderJobs, setRenderJobs] = useState<RenderQueueJob[]>([]);
+  const [renderConcurrency, setRenderConcurrency] = useState<number>(2);
+  const [isQueueRunning, setIsQueueRunning] = useState<boolean>(false);
+  const queueAbortRef = useRef<AbortController | null>(null);
+  const renderJobsRef = useRef<RenderQueueJob[]>([]);
+
+  useEffect(() => {
+    renderJobsRef.current = renderJobs;
+  }, [renderJobs]);
+
+  const handleEnqueueProjects = (
+    selected: StudioProject[],
+    resolution: ExportResolution,
+    fps: number
+  ) => {
+    const newJobs = selected.map((proj) => createRenderJob(proj, resolution, fps));
+    setRenderJobs((prev) => [...prev, ...newJobs]);
+  };
+
+  const handleStartQueue = async () => {
+    if (isQueueRunning) return;
+    const queuedExists = renderJobsRef.current.some((j) => j.status === 'queued');
+    if (!queuedExists) return;
+
+    const controller = new AbortController();
+    queueAbortRef.current = controller;
+    setIsQueueRunning(true);
+
+    const activeWorkers = new Set<Promise<void>>();
+
+    const pickNextQueued = () => {
+      const next = renderJobsRef.current.find((j) => j.status === 'queued');
+      if (!next) return null;
+      renderJobsRef.current = renderJobsRef.current.map((j) =>
+        j.id === next.id ? { ...j, status: 'rendering', progress: 1, error: undefined } : j
+      );
+      setRenderJobs((prev) =>
+        prev.map((j) =>
+          j.id === next.id ? { ...j, status: 'rendering', progress: 1, error: undefined } : j
+        )
+      );
+      return next;
+    };
+
+    const runOne = async (job: RenderQueueJob) => {
+      try {
+        const result = await renderProjectToVideoBlob(
+          job,
+          (pct) => {
+            setRenderJobs((prev) =>
+              prev.map((j) => (j.id === job.id ? { ...j, progress: pct } : j))
+            );
+          },
+          controller.signal
+        );
+        setRenderJobs((prev) =>
+          prev.map((j) =>
+            j.id === job.id
+              ? {
+                  ...j,
+                  status: 'completed',
+                  progress: 100,
+                  blobUrl: result.blobUrl,
+                  fileName: result.fileName,
+                  sizeBytes: result.sizeBytes,
+                  renderTimeSec: result.renderTimeSec,
+                  mimeExt: result.mimeExt,
+                }
+              : j
+          )
+        );
+      } catch (err) {
+        const cancelled = controller.signal.aborted;
+        const msg = err instanceof Error ? err.message : 'Gagal merender video.';
+        setRenderJobs((prev) =>
+          prev.map((j) =>
+            j.id === job.id
+              ? { ...j, status: cancelled ? 'cancelled' : 'failed', error: msg }
+              : j
+          )
+        );
+      }
+    };
+
+    while (!controller.signal.aborted) {
+      while (activeWorkers.size < renderConcurrency && !controller.signal.aborted) {
+        const nextJob = pickNextQueued();
+        if (!nextJob) break;
+        const task = runOne(nextJob).finally(() => {
+          activeWorkers.delete(task);
+        });
+        activeWorkers.add(task);
+      }
+      if (activeWorkers.size === 0) break;
+      await Promise.race(activeWorkers);
+    }
+
+    await Promise.allSettled(activeWorkers);
+    queueAbortRef.current = null;
+    setIsQueueRunning(false);
+  };
+
+  const handleCancelAllQueue = () => {
+    queueAbortRef.current?.abort();
+    setRenderJobs((prev) =>
+      prev.map((j) =>
+        j.status === 'rendering' || j.status === 'queued'
+          ? { ...j, status: 'cancelled', error: 'Dibatalkan oleh pengguna.' }
+          : j
+      )
+    );
+  };
+
+  const handleRetryJob = (jobId: string) => {
+    setRenderJobs((prev) =>
+      prev.map((j) => (j.id === jobId ? { ...j, status: 'queued', progress: 0, error: undefined } : j))
+    );
+  };
+
+  const handleRemoveJob = (jobId: string) => {
+    setRenderJobs((prev) => {
+      const target = prev.find((j) => j.id === jobId);
+      if (target?.blobUrl) URL.revokeObjectURL(target.blobUrl);
+      return prev.filter((j) => j.id !== jobId);
+    });
+  };
+
+  const handleClearCompletedJobs = () => {
+    setRenderJobs((prev) => {
+      prev.forEach((j) => {
+        if (j.status === 'completed' && j.blobUrl) URL.revokeObjectURL(j.blobUrl);
+      });
+      return prev.filter((j) => j.status !== 'completed');
+    });
+  };
 
   const t = useMemo(() => getStrings(language), [language]);
   const ownerId = user?.uid || 'local';
@@ -298,6 +441,7 @@ export default function App() {
   const navItems: Array<{ id: ActiveWorkspace; label: string; icon: typeof Home }> = [
     { id: 'overview', label: t.navOverview, icon: Home },
     { id: 'editor', label: t.navEditor, icon: Film },
+    { id: 'render-queue', label: 'Antrean 4K', icon: Layers },
     { id: 'ai-studio', label: t.navAiStudio, icon: Sparkles },
     { id: 'flow', label: t.navFlow, icon: Workflow },
     { id: 'youtube', label: t.navYoutube, icon: BarChart3 },
@@ -317,7 +461,7 @@ export default function App() {
             className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 group"
           >
             <img
-              src="/icon.svg"
+              src={`${(import.meta.env?.BASE_URL || '/').replace(/\/$/, '')}/icon.svg`}
               alt="Celeng Konten"
               className="w-7 h-7 rounded-lg shrink-0"
             />
@@ -523,6 +667,22 @@ export default function App() {
               language={language}
               onChangeProject={setActiveProject}
               onSaveProject={handleSaveProject}
+            />
+          )}
+
+          {workspace === 'render-queue' && (
+            <RenderQueueView
+              projects={projects}
+              jobs={renderJobs}
+              isProcessing={isQueueRunning}
+              concurrency={renderConcurrency}
+              onChangeConcurrency={setRenderConcurrency}
+              onEnqueueProjects={handleEnqueueProjects}
+              onStartQueue={() => void handleStartQueue()}
+              onCancelAll={handleCancelAllQueue}
+              onRetryJob={handleRetryJob}
+              onRemoveJob={handleRemoveJob}
+              onClearCompleted={handleClearCompletedJobs}
             />
           )}
 

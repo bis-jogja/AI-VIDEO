@@ -306,52 +306,62 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       {/* Saved Projects Library */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
             {t.projectsTitle}
           </h2>
-          <button
-            type="button"
-            onClick={() => {
-              const blank: StudioProject = {
-                id: makeSafeId('proj'),
-                ownerId,
-                title: 'Proyek Video Baru',
-                description: 'Proyek animasi baru siap disesuaikan di editor.',
-                aspectRatio: '16:9',
-                resolution: '1080p',
-                fps: 30,
-                status: 'draft',
-                soundtrackPreset: 'ambient-pad',
-                colorFilter: 'natural',
-                language,
-                thumbnailImage: STUDIO_MEDIA[2].url,
-                copyrightSafe: true,
-                durationSec: 8,
-                scenes: [
-                  createDefaultScene({
-                    headline: 'Pembuka Menarik',
-                    subtitle: 'Tarik perhatian penonton dalam 3 detik pertama.',
-                    bgImage: STUDIO_MEDIA[2].url,
-                    accentColor: '#6366f1',
-                  }),
-                  createDefaultScene({
-                    headline: 'Poin Utama Video',
-                    subtitle: 'Sampaikan inti cerita dengan animasi halus.',
-                    bgImage: STUDIO_MEDIA[1].url,
-                    accentColor: '#10b981',
-                    transition: 'slide-left',
-                  }),
-                ],
-                tags: ['karsastudio', 'video baru'],
-              };
-              onOpenProject(blank);
-            }}
-            className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-medium text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            {t.newProject}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('render-queue')}
+              className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Layers className="w-4 h-4" />
+              Ekspor Batch 4K
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const blank: StudioProject = {
+                  id: makeSafeId('proj'),
+                  ownerId,
+                  title: 'Proyek Video Baru',
+                  description: 'Proyek animasi baru siap disesuaikan di editor.',
+                  aspectRatio: '16:9',
+                  resolution: '1080p',
+                  fps: 30,
+                  status: 'draft',
+                  soundtrackPreset: 'ambient-pad',
+                  colorFilter: 'natural',
+                  language,
+                  thumbnailImage: STUDIO_MEDIA[2].url,
+                  copyrightSafe: true,
+                  durationSec: 8,
+                  scenes: [
+                    createDefaultScene({
+                      headline: 'Pembuka Menarik',
+                      subtitle: 'Tarik perhatian penonton dalam 3 detik pertama.',
+                      bgImage: STUDIO_MEDIA[2].url,
+                      accentColor: '#6366f1',
+                    }),
+                    createDefaultScene({
+                      headline: 'Poin Utama Video',
+                      subtitle: 'Sampaikan inti cerita dengan animasi halus.',
+                      bgImage: STUDIO_MEDIA[1].url,
+                      accentColor: '#10b981',
+                      transition: 'slide-left',
+                    }),
+                  ],
+                  tags: ['celeng konten', 'video baru'],
+                };
+                onOpenProject(blank);
+              }}
+              className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-medium text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              {t.newProject}
+            </button>
+          </div>
         </div>
 
         {projects.length === 0 ? (
