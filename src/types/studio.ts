@@ -61,8 +61,9 @@ export interface SceneItem {
   headline: string;
   subtitle: string;
   durationSec: number;
-  bgType: 'image' | 'gradient' | 'custom';
+  bgType: 'image' | 'gradient' | 'custom' | 'video';
   bgImage: string;
+  bgVideoUrl?: string;
   bgColorA: string;
   bgColorB: string;
   textColor: string;

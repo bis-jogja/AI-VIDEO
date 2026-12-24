@@ -125,6 +125,105 @@ export interface RenderFrameOptions {
   contrast?: number;
   saturation?: number;
   imageCache: Map<string, HTMLImageElement>;
+  prevScene?: SceneItem;
+  prevProgress?: number;
+  videoCache?: Map<string, HTMLVideoElement>;
+}
+
+function drawCoverSource(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLImageElement | HTMLVideoElement,
+  srcW: number,
+  srcH: number,
+  width: number,
+  height: number,
+  camX: number,
+  camY: number,
+  camScale: number
+): void {
+  const imgRatio = srcW / srcH;
+  const canvasRatio = width / height;
+  let drawW = width;
+  let drawH = height;
+  if (imgRatio > canvasRatio) {
+    drawH = height;
+    drawW = drawH * imgRatio;
+  } else {
+    drawW = width;
+    drawH = drawW / imgRatio;
+  }
+  ctx.translate(width / 2 + camX, height / 2 + camY);
+  ctx.scale(camScale, camScale);
+  ctx.drawImage(source, -drawW / 2, -drawH / 2, drawW, drawH);
+}
+
+function drawSceneVisualLayer(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  scene: SceneItem,
+  p: number,
+  globalTimeSec: number,
+  colorFilter: ColorFilter,
+  brightness: number,
+  contrast: number,
+  saturation: number,
+  imageCache: Map<string, HTMLImageElement>,
+  videoCache?: Map<string, HTMLVideoElement>
+): void {
+  // Motion & keyframe camera
+  let camScale = scene.keyframeScaleStart + (scene.keyframeScaleEnd - scene.keyframeScaleStart) * p;
+  let camX = 0;
+  let camY = scene.keyframeYOffset * (height / 1080) * (p - 0.5);
+
+  if (scene.motion === 'ken-burns') {
+    camScale = Math.max(camScale, 1.0 + p * 0.1);
+  } else if (scene.motion === 'pan-right') {
+    camScale = Math.max(camScale, 1.12);
+    camX = (p - 0.5) * width * 0.08;
+  } else if (scene.motion === 'pan-left') {
+    camScale = Math.max(camScale, 1.12);
+    camX = (0.5 - p) * width * 0.08;
+  } else if (scene.motion === 'pulse') {
+    camScale = 1.03 + Math.sin(globalTimeSec * 2.2) * 0.035;
+  } else if (scene.motion === 'shake') {
+    camScale = Math.max(camScale, 1.06);
+    camX = Math.sin(globalTimeSec * 22) * (width * 0.005);
+    camY += Math.cos(globalTimeSec * 19) * (height * 0.005);
+  }
+
+  // Draw Background with filter + visual animation style
+  ctx.save();
+  const styleFilter = getVisualStyleCssFilter(scene.visualStyle);
+  ctx.filter = `${getCssFilter(colorFilter, brightness, contrast, saturation)}${styleFilter ? ` ${styleFilter}` : ''}`;
+
+  const video =
+    scene.bgType === 'video' && scene.bgVideoUrl ? videoCache?.get(scene.bgVideoUrl) : undefined;
+  const img =
+    scene.bgType !== 'gradient' && scene.bgType !== 'video' && scene.bgImage
+      ? imageCache.get(scene.bgImage)
+      : undefined;
+
+  if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+    drawCoverSource(ctx, video, video.videoWidth, video.videoHeight, width, height, camX, camY, camScale);
+  } else if (img && img.complete && img.naturalWidth > 0) {
+    drawCoverSource(ctx, img, img.naturalWidth, img.naturalHeight, width, height, camX, camY, camScale);
+  } else {
+    drawStyledBackdrop(ctx, width, height, scene, globalTimeSec);
+  }
+  ctx.restore();
+
+  // Visual animation style overlay (Ghibli bloom, Anime rays, 2D frame, Clay tilt-shift, etc.)
+  drawVisualStyleOverlay(ctx, width, height, scene.visualStyle, globalTimeSec);
+
+  // Readability scrim gradient
+  const scrim = ctx.createLinearGradient(0, 0, 0, height);
+  const alpha = Math.max(0.15, Math.min(0.85, scene.overlayOpacity));
+  scrim.addColorStop(0, `rgba(2, 6, 23, ${alpha * 0.45})`);
+  scrim.addColorStop(0.5, `rgba(2, 6, 23, ${alpha * 0.6})`);
+  scrim.addColorStop(1, `rgba(2, 6, 23, ${Math.min(0.9, alpha * 1.25)})`);
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, 0, width, height);
 }
 
 export function renderSceneFrame({
@@ -139,6 +238,9 @@ export function renderSceneFrame({
   contrast = 100,
   saturation = 100,
   imageCache,
+  prevScene,
+  prevProgress = 1,
+  videoCache,
 }: RenderFrameOptions): void {
   const p = Math.max(0, Math.min(1, progress));
   ctx.save();
@@ -191,17 +293,48 @@ export function renderSceneFrame({
       const jitter = Math.sin(linearTp * 52) * (1 - linearTp);
       transOffsetX = jitter * width * 0.06;
     } else if (scene.transition === 'wipe-left') {
-      ctx.beginPath();
-      ctx.rect(0, 0, Math.max(2, width * linearTp), height);
-      ctx.clip();
+      // Clipping applied after prevScene is drawn below
     } else if (scene.transition === 'wipe-circle') {
-      const maxR = Math.hypot(width / 2, height / 2);
-      ctx.beginPath();
-      ctx.arc(width / 2, height / 2, Math.max(4, maxR * Math.min(1, tp)), 0, Math.PI * 2);
-      ctx.clip();
+      // Clipping applied after prevScene is drawn below
     } else if (scene.transition === 'light-leak') {
       transAlpha = Math.min(1, 0.35 + linearTp * 0.65);
       transScale = 1.04 - 0.04 * linearTp;
+    }
+  }
+
+  // Draw outgoing scene cleanly beneath incoming transition to prevent black dips/blinks
+  if (inTransition && prevScene) {
+    ctx.save();
+    ctx.globalAlpha = 1;
+    drawSceneVisualLayer(
+      ctx,
+      width,
+      height,
+      prevScene,
+      Math.max(0, Math.min(1, prevProgress)),
+      globalTimeSec,
+      colorFilter,
+      brightness,
+      contrast,
+      saturation,
+      imageCache,
+      videoCache
+    );
+    ctx.restore();
+  }
+
+  // Incoming clip masks must run AFTER drawing prevScene so reveals wipe directly over it
+  if (inTransition) {
+    if (scene.transition === 'wipe-left') {
+      ctx.beginPath();
+      ctx.rect(0, 0, Math.max(2, width * activeTp), height);
+      ctx.clip();
+    } else if (scene.transition === 'wipe-circle') {
+      const tpCircle = Math.max(0, Math.min(1, applyTransitionEasing(activeTp, scene.transitionEasing)));
+      const maxR = Math.hypot(width / 2, height / 2);
+      ctx.beginPath();
+      ctx.arc(width / 2, height / 2, Math.max(4, maxR * tpCircle), 0, Math.PI * 2);
+      ctx.clip();
     }
   }
 
@@ -214,63 +347,21 @@ export function renderSceneFrame({
   ctx.scale(transScale, transScale);
   ctx.translate(-width / 2, -height / 2);
 
-  // Motion & keyframe camera
-  let camScale = scene.keyframeScaleStart + (scene.keyframeScaleEnd - scene.keyframeScaleStart) * p;
-  let camX = 0;
-  let camY = scene.keyframeYOffset * (height / 1080) * (p - 0.5);
-
-  if (scene.motion === 'ken-burns') {
-    camScale = Math.max(camScale, 1.0 + p * 0.1);
-  } else if (scene.motion === 'pan-right') {
-    camScale = Math.max(camScale, 1.12);
-    camX = (p - 0.5) * width * 0.08;
-  } else if (scene.motion === 'pan-left') {
-    camScale = Math.max(camScale, 1.12);
-    camX = (0.5 - p) * width * 0.08;
-  } else if (scene.motion === 'pulse') {
-    camScale = 1.03 + Math.sin(globalTimeSec * 2.2) * 0.035;
-  } else if (scene.motion === 'shake') {
-    camScale = Math.max(camScale, 1.06);
-    camX = Math.sin(globalTimeSec * 22) * (width * 0.005);
-    camY += Math.cos(globalTimeSec * 19) * (height * 0.005);
-  }
-
-  // Draw Background with filter + visual animation style
-  ctx.save();
-  const styleFilter = getVisualStyleCssFilter(scene.visualStyle);
-  ctx.filter = `${getCssFilter(colorFilter, brightness, contrast, saturation)}${styleFilter ? ` ${styleFilter}` : ''}`;
-  const img = scene.bgType !== 'gradient' && scene.bgImage ? imageCache.get(scene.bgImage) : undefined;
-  if (img && img.complete && img.naturalWidth > 0) {
-    const imgRatio = img.naturalWidth / img.naturalHeight;
-    const canvasRatio = width / height;
-    let drawW = width;
-    let drawH = height;
-    if (imgRatio > canvasRatio) {
-      drawH = height;
-      drawW = drawH * imgRatio;
-    } else {
-      drawW = width;
-      drawH = drawW / imgRatio;
-    }
-    ctx.translate(width / 2 + camX, height / 2 + camY);
-    ctx.scale(camScale, camScale);
-    ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
-  } else {
-    drawStyledBackdrop(ctx, width, height, scene, globalTimeSec);
-  }
-  ctx.restore();
-
-  // Visual animation style overlay (Ghibli bloom, Anime rays, 2D frame, Clay tilt-shift, etc.)
-  drawVisualStyleOverlay(ctx, width, height, scene.visualStyle, globalTimeSec);
-
-  // Readability scrim gradient
-  const scrim = ctx.createLinearGradient(0, 0, 0, height);
-  const alpha = Math.max(0.15, Math.min(0.85, scene.overlayOpacity));
-  scrim.addColorStop(0, `rgba(2, 6, 23, ${alpha * 0.45})`);
-  scrim.addColorStop(0.5, `rgba(2, 6, 23, ${alpha * 0.6})`);
-  scrim.addColorStop(1, `rgba(2, 6, 23, ${Math.min(0.9, alpha * 1.25)})`);
-  ctx.fillStyle = scrim;
-  ctx.fillRect(0, 0, width, height);
+  // Draw incoming background, style overlay, and readability scrim
+  drawSceneVisualLayer(
+    ctx,
+    width,
+    height,
+    scene,
+    p,
+    globalTimeSec,
+    colorFilter,
+    brightness,
+    contrast,
+    saturation,
+    imageCache,
+    videoCache
+  );
 
   // VFX / Particle Layer
   drawEffectLayer(ctx, width, height, scene.effect, scene.accentColor, globalTimeSec);
@@ -499,6 +590,34 @@ function drawEffectLayer(
   ctx.restore();
 }
 
+function drawAnimeCloudPuff(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scaleW: number,
+  scaleH: number,
+  highlightColor: string,
+  shadowColor: string
+) {
+  ctx.save();
+  // Soft tinted underside shadow
+  ctx.fillStyle = shadowColor;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + scaleH * 0.16, scaleW * 0.95, scaleH * 0.42, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx - scaleW * 0.45, cy + scaleH * 0.24, scaleW * 0.56, scaleH * 0.34, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx + scaleW * 0.48, cy + scaleH * 0.22, scaleW * 0.62, scaleH * 0.36, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Volumetric sunlit top puffs
+  ctx.fillStyle = highlightColor;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - scaleH * 0.08, scaleW * 0.72, scaleH * 0.52, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx - scaleW * 0.48, cy + scaleH * 0.08, scaleW * 0.46, scaleH * 0.36, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx + scaleW * 0.44, cy + scaleH * 0.05, scaleW * 0.52, scaleH * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawStyledBackdrop(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -510,148 +629,370 @@ function drawStyledBackdrop(
   const colB = scene.bgColorB || '#312e81';
   const accent = scene.accentColor || '#f59e0b';
   const backdrop = scene.visualBackdrop || 'mountain-sky';
+  const isPainterly =
+    scene.visualStyle === 'ghibli' ||
+    scene.visualStyle === 'anime' ||
+    scene.visualStyle === 'illustration-2d' ||
+    scene.visualStyle === 'nusantara-fantasy';
 
   const sky = ctx.createLinearGradient(0, 0, 0, height);
   sky.addColorStop(0, colA);
-  sky.addColorStop(0.65, colB);
+  sky.addColorStop(0.56, colB);
+  sky.addColorStop(0.84, isPainterly ? '#1f2937' : '#0f172a');
   sky.addColorStop(1, '#090d16');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, width, height);
 
+  // Soft sunlit horizon haze band (signature Ghibli/anime depth)
+  const horizonY = backdrop === 'ocean-horizon' ? height * 0.63 : height * 0.66;
+  const horizonHaze = ctx.createLinearGradient(0, horizonY - height * 0.22, 0, horizonY + height * 0.14);
+  horizonHaze.addColorStop(0, 'transparent');
+  horizonHaze.addColorStop(0.58, `${accent}3d`);
+  horizonHaze.addColorStop(1, 'transparent');
+  ctx.fillStyle = horizonHaze;
+  ctx.fillRect(0, horizonY - height * 0.22, width, height * 0.36);
+
   // Atmospheric sun / moon / divine light orb
   const orbX = width * (0.5 + Math.sin(t * 0.12) * 0.04);
-  const orbY = backdrop === 'cave-desert' ? height * 0.44 : backdrop === 'spiritual-light' ? height * 0.28 : height * 0.36;
-  const orbR = Math.min(width, height) * (backdrop === 'spiritual-light' ? 0.48 : 0.26);
+  const orbY =
+    backdrop === 'cave-desert'
+      ? height * 0.44
+      : backdrop === 'spiritual-light'
+        ? height * 0.26
+        : height * 0.34;
+  const orbR = Math.min(width, height) * (backdrop === 'spiritual-light' ? 0.52 : 0.32);
   const orbGrad = ctx.createRadialGradient(orbX, orbY, 0, orbX, orbY, orbR);
-  orbGrad.addColorStop(0, `${accent}cc`);
-  orbGrad.addColorStop(0.45, `${accent}44`);
+  orbGrad.addColorStop(0, '#fff7edcc');
+  orbGrad.addColorStop(0.22, `${accent}b8`);
+  orbGrad.addColorStop(0.55, `${accent}3a`);
   orbGrad.addColorStop(1, 'transparent');
   ctx.fillStyle = orbGrad;
   ctx.beginPath();
   ctx.arc(orbX, orbY, orbR, 0, Math.PI * 2);
   ctx.fill();
 
-  // Gentle clouds (especially atmospheric for Ghibli / mountain / forest)
-  if (backdrop === 'mountain-sky' || backdrop === 'ocean-horizon' || backdrop === 'nature-forest' || backdrop === 'cave-desert') {
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    for (let i = 0; i < 4; i++) {
-      const cx = (((i * 0.32 + t * 0.015) % 1.3) - 0.15) * width;
-      const cy = height * (0.18 + (i % 2) * 0.11);
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, width * 0.14, height * 0.045, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx + width * 0.07, cy - height * 0.02, width * 0.09, height * 0.04, 0, 0, Math.PI * 2);
-      ctx.fill();
+  // Soft volumetric anime clouds with rim highlight & tinted underside
+  if (
+    backdrop === 'mountain-sky' ||
+    backdrop === 'ocean-horizon' ||
+    backdrop === 'nature-forest' ||
+    backdrop === 'cave-desert' ||
+    backdrop === 'historic-ruins'
+  ) {
+    for (let i = 0; i < 5; i++) {
+      const speed = 0.008 + (i % 3) * 0.004;
+      const cx = (((i * 0.26 + t * speed) % 1.38) - 0.19) * width;
+      const cy = height * (0.17 + (i % 3) * 0.095);
+      const sw = width * (0.095 + (i % 2) * 0.045);
+      const sh = height * (0.055 + (i % 2) * 0.022);
+      drawAnimeCloudPuff(
+        ctx,
+        cx,
+        cy,
+        sw,
+        sh,
+        isPainterly ? 'rgba(255, 249, 235, 0.34)' : 'rgba(255, 255, 255, 0.19)',
+        'rgba(148, 163, 184, 0.14)'
+      );
     }
   }
 
   // Soft stars for night / spiritual / cave scenes
   if (backdrop === 'city-night' || backdrop === 'cave-desert' || backdrop === 'spiritual-light') {
-    for (let i = 0; i < 28; i++) {
-      const sx = ((i * 79) % 100) / 100 * width;
-      const sy = ((i * 43) % 55) / 100 * height;
-      const tw = 0.35 + Math.sin(t * 2 + i) * 0.3;
-      ctx.fillStyle = `rgba(255,255,255,${tw.toFixed(2)})`;
-      ctx.fillRect(sx, sy, 2.5, 2.5);
+    for (let i = 0; i < 34; i++) {
+      const sx = (((i * 79) % 100) / 100) * width;
+      const sy = (((i * 43) % 52) / 100) * height;
+      const tw = 0.25 + Math.sin(t * 2.1 + i * 1.3) * 0.32;
+      ctx.fillStyle = `rgba(255,250,235,${Math.max(0.1, tw).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, i % 5 === 0 ? 2.2 : 1.3, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
   if (backdrop === 'cave-desert') {
-    // Layered desert dunes
-    ctx.fillStyle = 'rgba(30, 18, 12, 0.55)';
+    // Distant misty ridge
+    ctx.fillStyle = 'rgba(71, 44, 28, 0.42)';
     ctx.beginPath();
-    ctx.moveTo(0, height * 0.78);
-    ctx.quadraticCurveTo(width * 0.32, height * 0.62, width * 0.68, height * 0.76);
-    ctx.quadraticCurveTo(width * 0.88, height * 0.82, width, height * 0.7);
+    ctx.moveTo(0, height * 0.66);
+    ctx.quadraticCurveTo(width * 0.28, height * 0.56, width * 0.56, height * 0.64);
+    ctx.quadraticCurveTo(width * 0.82, height * 0.55, width, height * 0.65);
     ctx.lineTo(width, height);
     ctx.lineTo(0, height);
     ctx.closePath();
     ctx.fill();
 
-    // Dramatic cave arch framing
-    ctx.fillStyle = 'rgba(8, 7, 14, 0.88)';
+    // Mid layered sunlit desert dunes with warm rim highlight
+    const duneGrad = ctx.createLinearGradient(0, height * 0.62, 0, height);
+    duneGrad.addColorStop(0, `${accent}66`);
+    duneGrad.addColorStop(0.28, 'rgba(66, 32, 16, 0.72)');
+    duneGrad.addColorStop(1, 'rgba(18, 12, 10, 0.94)');
+    ctx.fillStyle = duneGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.76);
+    ctx.quadraticCurveTo(width * 0.32, height * 0.61, width * 0.68, height * 0.74);
+    ctx.quadraticCurveTo(width * 0.88, height * 0.8, width, height * 0.68);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft glowing dust haze inside cave opening
+    const mist = ctx.createRadialGradient(width * 0.5, height * 0.56, 0, width * 0.5, height * 0.56, width * 0.36);
+    mist.addColorStop(0, `${accent}2e`);
+    mist.addColorStop(1, 'transparent');
+    ctx.fillStyle = mist;
+    ctx.fillRect(0, 0, width, height);
+
+    // Dramatic cave arch framing with warm bounce rim
+    ctx.fillStyle = 'rgba(10, 8, 16, 0.92)';
     ctx.beginPath();
     ctx.rect(0, 0, width, height);
-    ctx.ellipse(width * 0.5, height * 0.58, width * 0.34, height * 0.42, 0, 0, Math.PI * 2, true);
+    ctx.ellipse(width * 0.5, height * 0.58, width * 0.36, height * 0.43, 0, 0, Math.PI * 2, true);
     ctx.fill();
+
+    ctx.strokeStyle = `${accent}40`;
+    ctx.lineWidth = Math.max(2, Math.min(width, height) * 0.004);
+    ctx.beginPath();
+    ctx.ellipse(width * 0.5, height * 0.58, width * 0.358, height * 0.428, 0, Math.PI * 1.12, Math.PI * 1.88);
+    ctx.stroke();
   } else if (backdrop === 'historic-ruins') {
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+    // Soft valley fog
+    const fog = ctx.createLinearGradient(0, height * 0.62, 0, height * 0.92);
+    fog.addColorStop(0, 'transparent');
+    fog.addColorStop(0.55, `${accent}2a`);
+    fog.addColorStop(1, 'rgba(15, 23, 42, 0.6)');
+    ctx.fillStyle = fog;
+    ctx.fillRect(0, height * 0.62, width, height * 0.3);
+
+    // Distant hills behind ruins
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.52)';
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.72);
+    ctx.quadraticCurveTo(width * 0.35, height * 0.55, width * 0.7, height * 0.68);
+    ctx.quadraticCurveTo(width * 0.9, height * 0.6, width, height * 0.7);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sunlit stone columns & partial arch lintels
     const cols = 6;
     for (let i = 0; i < cols; i++) {
       const x = width * (0.08 + i * 0.16);
-      const colH = height * (0.34 + (i % 3) * 0.08);
-      ctx.fillRect(x, height - colH, width * 0.055, colH);
-      ctx.fillRect(x - width * 0.012, height - colH, width * 0.079, height * 0.025);
+      const colH = height * (0.32 + (i % 3) * 0.085);
+      const cw = width * 0.052;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+      ctx.fillRect(x, height - colH, cw, colH);
+      // Warm rim edge facing sun
+      ctx.fillStyle = `${accent}55`;
+      ctx.fillRect(x + cw - 3, height - colH, 3, colH);
+      // Capital top
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
+      ctx.fillRect(x - width * 0.012, height - colH, cw + width * 0.024, height * 0.026);
+      if (i % 2 === 0 && i < cols - 1) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.68)';
+        ctx.fillRect(x - width * 0.008, height - colH - height * 0.02, width * 0.22, height * 0.024);
+      }
     }
+    ctx.fillStyle = 'rgba(9, 13, 24, 0.86)';
     ctx.fillRect(0, height * 0.82, width, height * 0.18);
   } else if (backdrop === 'spiritual-light') {
+    // Serene volumetric god rays
     ctx.save();
     ctx.translate(width / 2, -height * 0.05);
     for (let i = -3; i <= 3; i++) {
       ctx.save();
-      ctx.rotate(i * 0.19 + Math.sin(t * 0.35 + i) * 0.03);
-      const rg = ctx.createLinearGradient(0, 0, 0, height * 1.2);
-      rg.addColorStop(0, `${accent}55`);
+      ctx.rotate(i * 0.18 + Math.sin(t * 0.35 + i) * 0.03);
+      const rg = ctx.createLinearGradient(0, 0, 0, height * 1.25);
+      rg.addColorStop(0, `${accent}66`);
+      rg.addColorStop(0.55, `${accent}22`);
       rg.addColorStop(1, 'transparent');
       ctx.fillStyle = rg;
-      ctx.fillRect(-width * 0.04, 0, width * 0.08, height * 1.2);
+      ctx.fillRect(-width * 0.048, 0, width * 0.096, height * 1.25);
       ctx.restore();
     }
     ctx.restore();
-  } else if (backdrop === 'nature-forest') {
-    ctx.fillStyle = 'rgba(6, 28, 22, 0.72)';
-    for (let i = 0; i < 16; i++) {
-      const tx = (i / 15) * width;
-      const th = height * (0.28 + (i % 4) * 0.08);
-      ctx.beginPath();
-      ctx.moveTo(tx, height - th);
-      ctx.lineTo(tx - width * 0.055, height);
-      ctx.lineTo(tx + width * 0.055, height);
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else if (backdrop === 'ocean-horizon') {
-    const seaY = height * 0.64;
-    const seaGrad = ctx.createLinearGradient(0, seaY, 0, height);
-    seaGrad.addColorStop(0, 'rgba(12, 42, 74, 0.75)');
-    seaGrad.addColorStop(1, 'rgba(2, 6, 23, 0.96)');
-    ctx.fillStyle = seaGrad;
-    ctx.fillRect(0, seaY, width, height - seaY);
-    ctx.fillStyle = `${accent}44`;
-    for (let i = 0; i < 8; i++) {
-      const ry = seaY + i * ((height - seaY) / 9);
-      const rw = width * (0.24 - i * 0.015) + Math.sin(t * 2 + i) * 18;
-      ctx.fillRect(orbX - rw / 2, ry, rw, 3);
-    }
-  } else if (backdrop === 'city-night') {
-    ctx.fillStyle = 'rgba(9, 13, 24, 0.85)';
-    for (let i = 0; i < 14; i++) {
-      const bx = i * (width / 14);
-      const bw = width / 14 - 4;
-      const bh = height * (0.18 + ((i * 37) % 28) / 100);
-      ctx.fillRect(bx, height - bh, bw, bh);
-    }
-  } else {
-    // Layered mountain ridges (Ghibli / mountain-sky / cozy default)
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+
+    // Soft distant horizon ridges for grounding
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
     ctx.beginPath();
-    ctx.moveTo(0, height * 0.72);
-    ctx.lineTo(width * 0.22, height * 0.52);
-    ctx.lineTo(width * 0.48, height * 0.68);
-    ctx.lineTo(width * 0.76, height * 0.48);
-    ctx.lineTo(width, height * 0.66);
+    ctx.moveTo(0, height * 0.82);
+    ctx.quadraticCurveTo(width * 0.28, height * 0.72, width * 0.55, height * 0.8);
+    ctx.quadraticCurveTo(width * 0.82, height * 0.7, width, height * 0.82);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+  } else if (backdrop === 'nature-forest') {
+    // Distant misty hills
+    ctx.fillStyle = 'rgba(15, 52, 43, 0.45)';
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.68);
+    ctx.quadraticCurveTo(width * 0.3, height * 0.54, width * 0.65, height * 0.66);
+    ctx.quadraticCurveTo(width * 0.88, height * 0.58, width, height * 0.67);
     ctx.lineTo(width, height);
     ctx.lineTo(0, height);
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(9, 13, 24, 0.72)';
+    // Lush rounded Ghibli-style tree canopy layer
+    for (let i = 0; i < 11; i++) {
+      const cx = (i / 10) * width + Math.sin(t * 0.5 + i) * 4;
+      const r = width * (0.075 + (i % 3) * 0.022);
+      const cy = height * (0.77 - (i % 2) * 0.045);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(10, 46, 36, 0.82)' : 'rgba(16, 62, 46, 0.76)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      // Sunlit canopy highlight rim
+      ctx.fillStyle = `${accent}26`;
+      ctx.beginPath();
+      ctx.arc(cx + r * 0.12, cy - r * 0.18, r * 0.68, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.fill();
+    }
+
+    // Foreground sunlit meadow slope
+    const meadow = ctx.createLinearGradient(0, height * 0.78, 0, height);
+    meadow.addColorStop(0, 'rgba(17, 68, 48, 0.86)');
+    meadow.addColorStop(1, 'rgba(6, 26, 20, 0.96)');
+    ctx.fillStyle = meadow;
     ctx.beginPath();
-    ctx.moveTo(0, height * 0.82);
-    ctx.quadraticCurveTo(width * 0.35, height * 0.68, width * 0.7, height * 0.8);
-    ctx.lineTo(width, height * 0.74);
+    ctx.moveTo(0, height * 0.84);
+    ctx.quadraticCurveTo(width * 0.45, height * 0.76, width, height * 0.86);
     ctx.lineTo(width, height);
     ctx.lineTo(0, height);
     ctx.closePath();
+    ctx.fill();
+  } else if (backdrop === 'ocean-horizon') {
+    const seaY = height * 0.63;
+    const seaGrad = ctx.createLinearGradient(0, seaY, 0, height);
+    seaGrad.addColorStop(0, `${accent}36`);
+    seaGrad.addColorStop(0.18, 'rgba(12, 54, 86, 0.82)');
+    seaGrad.addColorStop(1, 'rgba(2, 10, 28, 0.96)');
+    ctx.fillStyle = seaGrad;
+    ctx.fillRect(0, seaY, width, height - seaY);
+
+    // Animated sunlight shimmer path
+    for (let i = 0; i < 12; i++) {
+      const ry = seaY + 4 + i * ((height - seaY) / 13);
+      const rw = width * (0.28 - i * 0.012) + Math.sin(t * 2.1 + i * 1.2) * 20;
+      ctx.fillStyle = `rgba(255, 243, 210, ${(0.28 - i * 0.018).toFixed(2)})`;
+      ctx.fillRect(orbX - rw / 2, ry, rw, 2.5 + (i % 2));
+    }
+
+    // Distant headland silhouette
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+    ctx.beginPath();
+    ctx.moveTo(0, seaY + 2);
+    ctx.quadraticCurveTo(width * 0.14, seaY - height * 0.08, width * 0.3, seaY + 2);
+    ctx.closePath();
+    ctx.fill();
+  } else if (backdrop === 'city-night') {
+    // Distant skyline haze
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.45)';
+    for (let i = 0; i < 18; i++) {
+      const bx = i * (width / 18);
+      const bw = width / 18 - 2;
+      const bh = height * (0.24 + ((i * 29) % 24) / 100);
+      ctx.fillRect(bx, height - bh, bw, bh);
+    }
+    // Foreground buildings with warm tiny lit windows
+    for (let i = 0; i < 13; i++) {
+      const bx = i * (width / 13);
+      const bw = width / 13 - 4;
+      const bh = height * (0.18 + ((i * 37) % 30) / 100);
+      ctx.fillStyle = 'rgba(9, 13, 24, 0.9)';
+      ctx.fillRect(bx, height - bh, bw, bh);
+      ctx.fillStyle = `${accent}55`;
+      for (let wy = height - bh + 12; wy < height - 20; wy += 18) {
+        if ((i + Math.round(wy)) % 3 !== 0) {
+          ctx.fillRect(bx + 8, wy, Math.max(4, bw * 0.18), 6);
+          ctx.fillRect(bx + bw * 0.55, wy, Math.max(4, bw * 0.18), 6);
+        }
+      }
+    }
+  } else if (backdrop === 'cozy-room') {
+    // Warm sunlit arched window backdrop
+    const winW = width * 0.34;
+    const winH = height * 0.52;
+    const winX = width * 0.5 - winW / 2;
+    const winY = height * 0.18;
+    const winGrad = ctx.createRadialGradient(width * 0.5, winY + winH * 0.4, 0, width * 0.5, winY + winH * 0.4, winW * 1.1);
+    winGrad.addColorStop(0, `${accent}7a`);
+    winGrad.addColorStop(0.55, `${accent}24`);
+    winGrad.addColorStop(1, 'transparent');
+    ctx.fillStyle = winGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = 'rgba(255, 244, 214, 0.22)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(winX, winY, winW, winH);
+    ctx.beginPath();
+    ctx.moveTo(width * 0.5, winY);
+    ctx.lineTo(width * 0.5, winY + winH);
+    ctx.moveTo(winX, winY + winH * 0.52);
+    ctx.lineTo(winX + winW, winY + winH * 0.52);
+    ctx.stroke();
+
+    // Warm desk/floor silhouette
+    ctx.fillStyle = 'rgba(15, 12, 18, 0.72)';
+    ctx.fillRect(0, height * 0.8, width, height * 0.2);
+  } else {
+    // Multi-layered painterly mountain ridges (Ghibli / mountain-sky default)
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.34)';
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.68);
+    ctx.lineTo(width * 0.18, height * 0.48);
+    ctx.lineTo(width * 0.4, height * 0.62);
+    ctx.lineTo(width * 0.68, height * 0.44);
+    ctx.lineTo(width * 0.88, height * 0.58);
+    ctx.lineTo(width, height * 0.52);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Valley mist band between far and mid ridges
+    const valleyMist = ctx.createLinearGradient(0, height * 0.54, 0, height * 0.76);
+    valleyMist.addColorStop(0, 'transparent');
+    valleyMist.addColorStop(0.5, `${accent}26`);
+    valleyMist.addColorStop(1, 'transparent');
+    ctx.fillStyle = valleyMist;
+    ctx.fillRect(0, height * 0.54, width, height * 0.22);
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.52)';
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.74);
+    ctx.lineTo(width * 0.24, height * 0.56);
+    ctx.lineTo(width * 0.5, height * 0.7);
+    ctx.lineTo(width * 0.78, height * 0.52);
+    ctx.lineTo(width, height * 0.68);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(9, 13, 24, 0.82)';
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.84);
+    ctx.quadraticCurveTo(width * 0.35, height * 0.7, width * 0.72, height * 0.82);
+    ctx.lineTo(width, height * 0.76);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Gentle drifting sunlit dust motes / petals across painterly backdrops
+  for (let i = 0; i < 16; i++) {
+    const px = ((i * 91 + t * (16 + (i % 4) * 5) + Math.sin(t * 0.9 + i) * 20) % width + width) % width;
+    const py = ((i * 57 - t * (10 + (i % 3) * 4)) % height + height) % height;
+    const radius = 1.4 + (i % 3) * 0.9;
+    const alpha = 0.18 + Math.sin(t * 1.6 + i * 2.1) * 0.12;
+    ctx.fillStyle = `rgba(255, 245, 214, ${Math.max(0.06, alpha).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
     ctx.fill();
   }
 }

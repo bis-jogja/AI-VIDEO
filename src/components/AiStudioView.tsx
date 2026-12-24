@@ -143,6 +143,7 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
   const [previewImages, setPreviewImages] = useState<Record<number, string>>({});
   const [previewAudios, setPreviewAudios] = useState<Record<number, string>>({});
   const [copiedPromptIdx, setCopiedPromptIdx] = useState<number | null>(null);
+  const [copiedAllPrompts, setCopiedAllPrompts] = useState(false);
 
   // Thumbnail Composer state
   const [thumbHeadline, setThumbHeadline] = useState('RAHASIA RETENSINYA!');
@@ -760,16 +761,39 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
                       {storyboard.description}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={oneClickRunning}
-                    onClick={() => void handleSendStoryboardToEditor()}
-                    className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    {oneClickRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
-                    {oneClickRunning ? oneClickStatus || 'Menyiapkan...' : 'Lengkapi Visual & Suara ke Editor'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const formatted = storyboard.scenes
+                          .map((sc, idx) => {
+                            const txt = (sc.visualPrompt || '').trim() || `${sc.headline}. ${sc.narration || sc.subtitle}`;
+                            return `Adegan ${idx + 1} (${sc.durationSec}d): ${txt}`;
+                          })
+                          .join('\n\n');
+                        void navigator.clipboard.writeText(formatted);
+                        setCopiedAllPrompts(true);
+                        window.setTimeout(() => setCopiedAllPrompts(false), 2000);
+                      }}
+                      className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copiedAllPrompts ? 'Semua Prompt Disalin!' : 'Salin Semua Prompt (Dreamina / Seedance)'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={oneClickRunning}
+                      onClick={() => void handleSendStoryboardToEditor()}
+                      className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      {oneClickRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowRight className="w-3.5 h-3.5" />}
+                      {oneClickRunning ? oneClickStatus || 'Menyiapkan...' : 'Lengkapi Visual & Suara ke Editor'}
+                    </button>
+                  </div>
                 </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Gratis: salin semua prompt ke Dreamina/Seedance lalu unggah klip MP4/WebM hasilnya di Editor Video, atau langsung render dengan latar ilustrasi Anime/Ghibli halus bawaan.
+                </p>
 
                 <div className="space-y-3">
                   {storyboard.scenes.map((sc, idx) => {

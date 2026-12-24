@@ -132,6 +132,13 @@ export async function upsertProjectCloud(project: StudioProject, uid: string) {
       if (typeof cleaned.voiceOverUrl === 'string' && cleaned.voiceOverUrl.startsWith('data:')) {
         delete cleaned.voiceOverUrl;
       }
+      // Never persist local session-only blob video clip URLs to Firestore
+      if (cleaned.bgVideoUrl) {
+        delete cleaned.bgVideoUrl;
+      }
+      if (cleaned.bgType === 'video') {
+        cleaned.bgType = cleaned.bgImage ? 'image' : 'gradient';
+      }
       // Prevent oversized base64 data URLs from exceeding Firestore's 1MB document limit
       if (typeof cleaned.bgImage === 'string' && cleaned.bgImage.startsWith('data:') && cleaned.bgImage.length > 180_000) {
         cleaned.bgImage = '';

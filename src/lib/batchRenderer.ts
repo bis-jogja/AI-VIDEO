@@ -56,11 +56,16 @@ function getSceneAtTime(project: StudioProject, sec: number) {
     const effDur = Math.max(1, s.durationSec / (s.speed || 1));
     if (sec <= acc + effDur || i === project.scenes.length - 1) {
       const localProgress = Math.max(0, Math.min(1, (sec - acc) / effDur));
-      return { scene: s, progress: localProgress };
+      return {
+        scene: s,
+        index: i,
+        progress: localProgress,
+        prevScene: i > 0 ? project.scenes[i - 1] : undefined,
+      };
     }
     acc += effDur;
   }
-  return { scene: project.scenes[0], progress: 0 };
+  return { scene: project.scenes[0], index: 0, progress: 0, prevScene: undefined };
 }
 
 function pickSupportedMimeType(): string {
@@ -180,6 +185,8 @@ export async function renderProjectToVideoBlob(
           globalTimeSec: elapsed,
           colorFilter: project.colorFilter,
           imageCache,
+          prevScene: current.prevScene,
+          prevProgress: 1,
         });
 
         if (elapsed >= durationSec) {

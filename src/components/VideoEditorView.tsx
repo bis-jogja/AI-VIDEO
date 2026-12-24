@@ -3,6 +3,7 @@ import {
   Camera,
   Copy,
   Download,
+  Film,
   LayoutTemplate,
   Loader2,
   Mic,
@@ -140,9 +141,13 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
   const [voStatus, setVoStatus] = useState('');
   const [mediaBusy, setMediaBusy] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedAllPrompts, setCopiedAllPrompts] = useState(false);
+  const [videoReadyTick, setVideoReadyTick] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const videoCacheRef = useRef<Map<string, HTMLVideoElement>>(new Map());
+  const createdVideoUrlsRef = useRef<string[]>([]);
   const rafRef = useRef<number | null>(null);
   const lastFrameRef = useRef<number>(0);
   const voAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -161,7 +166,7 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
 
   const activeScene = project.scenes[activeSceneIndex] || project.scenes[0];
 
-  // Preload scene background images into cache
+  // Preload scene background images and muted looping video clips into cache
   useEffect(() => {
     project.scenes.forEach((sc) => {
       if (sc.bgImage && !imageCacheRef.current.has(sc.bgImage)) {
@@ -169,6 +174,18 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
         img.crossOrigin = 'anonymous';
         img.src = sc.bgImage;
         imageCacheRef.current.set(sc.bgImage, img);
+      }
+      if (sc.bgType === 'video' && sc.bgVideoUrl && !videoCacheRef.current.has(sc.bgVideoUrl)) {
+        const video = document.createElement('video');
+        video.crossOrigin = 'anonymous';
+        video.muted = true;
+        video.playsInline = true;
+        video.loop = true;
+        video.preload = 'auto';
+        video.onloadeddata = () => setVideoReadyTick((t) => t + 1);
+        video.onseeked = () => setVideoReadyTick((t) => t + 1);
+        video.src = sc.bgVideoUrl;
+        videoCacheRef.current.set(sc.bgVideoUrl, video);
       }
     });
   }, [project.scenes]);
@@ -227,6 +244,7 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
       : { scene: activeScene, index: activeSceneIndex, progress: getSceneProgressForActive(playheadSec) };
 
     if (!current.scene) return;
+    const prevScene = current.index > 0 ? project.scenes[current.index - 1] : undefined;
     renderSceneFrame({
       ctx,
       width: canvas.width,
@@ -239,9 +257,12 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
       contrast,
       saturation,
       imageCache: imageCacheRef.current,
+      prevScene,
+      prevProgress: 1,
+      videoCache: videoCacheRef.current,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playheadSec, activeScene, project.colorFilter, brightness, contrast, saturation, previewDims, isPlaying]);
+  }, [playheadSec, activeScene, project.colorFilter, brightness, contrast, saturation, previewDims, isPlaying, videoReadyTick]);
 
   function getSceneStartTime(index: number) {
     let acc = 0;
@@ -425,13 +446,37 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlaying, playheadSec, muted, voiceVolume, project.scenes]);
 
-  // Ensure voice-over audio stops when editor unmounts
+  // Sync muted looping background video clips with playhead during preview
+  useEffect(() => {
+    const current = isPlaying ? getSceneAtTime(playheadSec) : { scene: activeScene, index: activeSceneIndex, progress: 0 };
+    const activeUrl = current.scene?.bgType === 'video' ? current.scene.bgVideoUrl : undefined;
+
+    videoCacheRef.current.forEach((video, url) => {
+      if (isPlaying && url === activeUrl) {
+        if (video.paused) {
+          void video.play().catch(() => {});
+        }
+      } else if (!video.paused) {
+        video.pause();
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlaying, playheadSec, activeScene, activeSceneIndex, project.scenes]);
+
+  // Ensure voice-over audio & video clips stop and blob URLs are revoked when editor unmounts
   useEffect(() => {
     return () => {
       if (voAudioRef.current) {
         voAudioRef.current.pause();
         voAudioRef.current = null;
       }
+      videoCacheRef.current.forEach((video) => {
+        video.pause();
+        video.src = '';
+      });
+      videoCacheRef.current.clear();
+      createdVideoUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      createdVideoUrlsRef.current = [];
     };
   }, []);
 
@@ -637,6 +682,30 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+
+    if (file.type.startsWith('video/')) {
+      const url = URL.createObjectURL(file);
+      createdVideoUrlsRef.current.push(url);
+      const video = document.createElement('video');
+      video.crossOrigin = 'anonymous';
+      video.muted = true;
+      video.playsInline = true;
+      video.loop = true;
+      video.preload = 'auto';
+      video.onloadeddata = () => {
+        setVideoReadyTick((t) => t + 1);
+      };
+      video.onseeked = () => {
+        setVideoReadyTick((t) => t + 1);
+      };
+      video.src = url;
+      video.load();
+      videoCacheRef.current.set(url, video);
+      updateActiveScene({ bgType: 'video', bgVideoUrl: url });
+      setVoStatus(`Klip video "${file.name}" berhasil dimasukkan ke adegan (muted agar selaras dengan Voice-Over AI).`);
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
       const rawUrl = String(reader.result || '');
@@ -663,11 +732,25 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
         const cached = new Image();
         cached.src = finalUrl;
         imageCacheRef.current.set(finalUrl, cached);
-        updateActiveScene({ bgType: 'custom', bgImage: finalUrl });
+        updateActiveScene({ bgType: 'custom', bgImage: finalUrl, bgVideoUrl: undefined });
       };
       img.src = rawUrl;
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleCopyAllPrompts = () => {
+    const formatted = project.scenes
+      .map((sc, idx) => {
+        const promptText =
+          (sc.visualPrompt || '').trim() ||
+          `${sc.headline}. ${sc.subtitle || sc.narration || ''}`.trim();
+        return `Adegan ${idx + 1} (${sc.durationSec}d): ${promptText}`;
+      })
+      .join('\n\n');
+    void navigator.clipboard.writeText(formatted);
+    setCopiedAllPrompts(true);
+    window.setTimeout(() => setCopiedAllPrompts(false), 2000);
   };
 
   const handleSave = async () => {
@@ -834,6 +917,7 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
 
       recorder.start(250);
       const startTime = performance.now();
+      let lastExportSceneId = '';
 
       await new Promise<void>((resolve) => {
         const renderLoop = (now: number) => {
@@ -842,6 +926,25 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
           setExportProgress(pct);
 
           const current = getSceneAtTime(Math.min(elapsed, totalDuration));
+          if (current.scene.id !== lastExportSceneId) {
+            lastExportSceneId = current.scene.id;
+            const activeVidUrl =
+              current.scene.bgType === 'video' ? current.scene.bgVideoUrl : undefined;
+            videoCacheRef.current.forEach((vid, url) => {
+              if (url === activeVidUrl) {
+                try {
+                  vid.currentTime = 0;
+                } catch {
+                  // ignore seek errors before metadata
+                }
+                void vid.play().catch(() => {});
+              } else if (!vid.paused) {
+                vid.pause();
+              }
+            });
+          }
+
+          const prevScene = current.index > 0 ? project.scenes[current.index - 1] : undefined;
           renderSceneFrame({
             ctx,
             width: dims.width,
@@ -854,6 +957,9 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
             contrast,
             saturation,
             imageCache: imageCacheRef.current,
+            prevScene,
+            prevProgress: 1,
+            videoCache: videoCacheRef.current,
           });
 
           if (elapsed >= totalDuration) {
@@ -864,6 +970,8 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
         };
         requestAnimationFrame(renderLoop);
       });
+
+      videoCacheRef.current.forEach((vid) => vid.pause());
 
       recorder.stop();
       sharedAudioEngine.stop();
@@ -1125,7 +1233,7 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
                         background: `linear-gradient(135deg, ${sc.bgColorA || '#0f172a'}, ${sc.bgColorB || '#1e293b'})`,
                       }}
                     >
-                      {sc.bgImage && sc.bgType !== 'gradient' && (
+                      {sc.bgImage && sc.bgType !== 'gradient' && sc.bgType !== 'video' && (
                         <img
                           src={sc.bgImage}
                           alt={sc.headline}
@@ -1133,9 +1241,18 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
                           className="w-full h-full object-cover opacity-85"
                         />
                       )}
+                      {sc.bgType === 'video' && sc.bgVideoUrl && (
+                        <video
+                          src={sc.bgVideoUrl}
+                          muted
+                          playsInline
+                          className="w-full h-full object-cover opacity-90"
+                        />
+                      )}
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 to-transparent" />
                       <span className="absolute bottom-1 left-2 text-[11px] font-mono tabular-nums text-white inline-flex items-center gap-1">
                         #{idx + 1} · {sc.durationSec}d
+                        {sc.bgType === 'video' && sc.bgVideoUrl && <Film className="w-3 h-3 text-cyan-300" />}
                         {sc.voiceOverUrl && <Mic className="w-3 h-3 text-emerald-300" />}
                       </span>
                     </div>
@@ -1314,33 +1431,72 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
                     Cari Foto
                   </button>
                 </div>
-                {activeScene.visualPrompt && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {activeScene.visualPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(activeScene.visualPrompt || '');
+                        setCopiedPrompt(true);
+                        window.setTimeout(() => setCopiedPrompt(false), 1600);
+                      }}
+                      className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-3 h-3" />
+                      {copiedPrompt ? 'Prompt visual disalin!' : 'Salin prompt visual adegan'}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(activeScene.visualPrompt || '');
-                      setCopiedPrompt(true);
-                      window.setTimeout(() => setCopiedPrompt(false), 1600);
-                    }}
-                    className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1"
+                    onClick={handleCopyAllPrompts}
+                    className="text-[11px] text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
                   >
                     <Copy className="w-3 h-3" />
-                    {copiedPrompt ? 'Prompt visual disalin!' : 'Salin prompt visual adegan'}
+                    {copiedAllPrompts ? 'Semua prompt disalin!' : 'Salin Semua Prompt (Dreamina / Seedance)'}
                   </button>
-                )}
+                </div>
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
                     Latar Visual Studio
                   </label>
-                  <label className="text-xs font-medium text-indigo-600 dark:text-indigo-400 cursor-pointer inline-flex items-center gap-1">
-                    <Upload className="w-3.5 h-3.5" />
-                    Unggah Foto
-                    <input type="file" accept="image/*" onChange={handleUploadImage} className="hidden" />
-                  </label>
+                  <div className="flex items-center gap-2">
+                    {activeScene.bgType === 'video' && activeScene.bgVideoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prevUrl = activeScene.bgVideoUrl;
+                          const vid = prevUrl ? videoCacheRef.current.get(prevUrl) : undefined;
+                          if (vid) vid.pause();
+                          updateActiveScene({
+                            bgType: activeScene.bgImage ? 'image' : 'gradient',
+                            bgVideoUrl: undefined,
+                          });
+                        }}
+                        className="text-[11px] text-red-600 dark:text-red-400 hover:underline"
+                      >
+                        Hapus Klip
+                      </button>
+                    )}
+                    <label className="text-xs font-medium text-indigo-600 dark:text-indigo-400 cursor-pointer inline-flex items-center gap-1">
+                      <Upload className="w-3.5 h-3.5" />
+                      Unggah Foto / Klip Video
+                      <input
+                        type="file"
+                        accept="image/*,video/mp4,video/webm"
+                        onChange={handleUploadImage}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
                 </div>
+                {activeScene.bgType === 'video' && activeScene.bgVideoUrl && (
+                  <p className="text-[11px] text-cyan-700 dark:text-cyan-300">
+                    Klip video aktif (MP4/WebM, diputar berulang &amp; dibisukan agar selaras dengan Voice-Over AI).
+                  </p>
+                )}
                 <div className="grid grid-cols-5 gap-1.5">
                   {STUDIO_MEDIA.map((media) => (
                     <button
@@ -1350,12 +1506,13 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
                         updateActiveScene({
                           bgType: 'image',
                           bgImage: media.url,
+                          bgVideoUrl: undefined,
                           accentColor: media.accent,
                         })
                       }
                       title={media.label}
                       className={`h-11 rounded-md overflow-hidden border ${
-                        activeScene.bgImage === media.url
+                        activeScene.bgImage === media.url && activeScene.bgType !== 'video'
                           ? 'border-indigo-500 ring-2 ring-indigo-500/40'
                           : 'border-slate-200 dark:border-slate-700'
                       }`}
