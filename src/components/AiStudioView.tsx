@@ -9,10 +9,12 @@ import {
   Mic,
   Palette,
   Sparkles,
+  UserRound,
   Wand2,
 } from 'lucide-react';
 import {
   AspectRatio,
+  CharacterPresetId,
   LanguageCode,
   MotionPreset,
   ParticleEffect,
@@ -32,12 +34,14 @@ import {
   translateContentBundle,
 } from '../lib/api';
 import { VISUAL_STYLES, VOICE_PRESETS, getVoicePresetMeta } from '../lib/visualStyles';
+import { CHARACTER_PRESETS } from '../lib/characterPresets';
 import { LANGUAGE_OPTIONS } from '../lib/i18n';
 import { createDefaultScene } from '../lib/defaultData';
 import { makeSafeId } from '../lib/firebase';
 import { AudioCleanerPanel } from './AudioCleanerPanel';
 import { AutoSubtitlePanel } from './AutoSubtitlePanel';
 import { Particle3DStudioPanel } from './Particle3DStudioPanel';
+import { Character3DPreview } from './Character3DPreview';
 
 function measureAudioDurationSec(dataUrl: string, fallbackSec = 4): Promise<number> {
   return new Promise((resolve) => {
@@ -128,6 +132,8 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [visualStyle, setVisualStyle] = useState<VisualStyle>('ghibli');
   const [voicePreset, setVoicePreset] = useState<VoicePreset>('Kore');
+  const [realisticCharacterEnabled, setRealisticCharacterEnabled] = useState(true);
+  const [characterPreset, setCharacterPreset] = useState<CharacterPresetId>('pemuda-kahfi');
   const [sbLoading, setSbLoading] = useState(false);
   const [oneClickRunning, setOneClickRunning] = useState(false);
   const [oneClickStatus, setOneClickStatus] = useState('');
@@ -261,6 +267,8 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
         tone,
         aspectRatio,
         visualStyle,
+        realisticCharacterEnabled,
+        characterPreset,
       });
       setStoryboard(res);
     } catch (err) {
@@ -278,13 +286,24 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
     const imgMap: Record<number, string> = {};
     const audioMap: Record<number, string> = {};
 
-    // Process 2 scenes at a time to stay fast while respecting rate limits
+    const usedUrls: string[] = [];
+    const preferHuman =
+      realisticCharacterEnabled ||
+      visualStyle === 'seedance-motion' ||
+      visualStyle === 'realistic' ||
+      visualStyle === 'cinematic-epic';
+    const motionCycle = ['ken-burns', 'pan-right', 'pulse', 'pan-left'] as const;
+    const seedanceTransitions = ['blur-dissolve', 'light-leak', 'wipe-circle', 'zoom'] as const;
+
+    // Fetch unique topic images sequentially to prevent duplicate photos across scenes, while generating TTS in parallel
     const processScene = async (idx: number) => {
       const s = sb.scenes[idx];
-      setOneClickStatus(`Mencari visual & membuat suara adegan ${idx + 1}/${total}...`);
+      setOneClickStatus(`Mencari visual unik & membuat suara adegan ${idx + 1}/${total}...`);
 
       const [imgOutcome, voOutcome] = await Promise.allSettled([
-        s.visualSearchQuery ? fetchSceneVisualImage(s.visualSearchQuery) : Promise.resolve({ imageUrl: null }),
+        s.visualSearchQuery
+          ? fetchSceneVisualImage(s.visualSearchQuery, { excludeUrls: [...usedUrls], preferHuman })
+          : Promise.resolve({ imageUrl: null, originalUrl: undefined }),
         voicePreset !== 'none'
           ? generateVoiceOverAi({
               text: (s.narration || s.subtitle || s.headline).slice(0, 600),
@@ -299,6 +318,8 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
       if (imgOutcome.status === 'fulfilled' && imgOutcome.value?.imageUrl) {
         matchedUrl = imgOutcome.value.imageUrl;
         imgMap[idx] = matchedUrl;
+        usedUrls.push(matchedUrl);
+        if (imgOutcome.value.originalUrl) usedUrls.push(imgOutcome.value.originalUrl);
       }
 
       let voiceOverUrl = '';
@@ -316,6 +337,7 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
       }
 
       const usePhoto = Boolean(matchedUrl);
+      const zoomIn = idx % 2 === 0;
       enrichedScenes[idx] = createDefaultScene({
         id: makeSafeId('scn'),
         headline: s.headline.slice(0, 120),
@@ -333,18 +355,24 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
         bgColorB: s.bgColorB || '#264653',
         accentColor: s.accentColor || '#f59e0b',
         durationSec,
+        keyframeScaleStart: zoomIn ? 1.0 : 1.16,
+        keyframeScaleEnd: zoomIn ? 1.18 : 1.02,
         textAnimation: s.textAnimation,
-        transition: s.transition,
+        transition:
+          visualStyle === 'seedance-motion'
+            ? seedanceTransitions[idx % seedanceTransitions.length]
+            : s.transition,
         effect: s.effect,
-        motion: s.motion,
+        motion:
+          visualStyle === 'seedance-motion'
+            ? motionCycle[idx % motionCycle.length]
+            : s.motion,
         stickerLabel: (s.stickerLabel || '').slice(0, 24),
       });
     };
 
-    for (let i = 0; i < total; i += 2) {
-      const batch = [processScene(i)];
-      if (i + 1 < total) batch.push(processScene(i + 1));
-      await Promise.all(batch);
+    for (let i = 0; i < total; i++) {
+      await processScene(i);
     }
 
     setPreviewImages((prev) => ({ ...prev, ...imgMap }));
@@ -391,6 +419,8 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
         tone,
         aspectRatio,
         visualStyle,
+        realisticCharacterEnabled,
+        characterPreset,
       });
       setStoryboard(sb);
 
@@ -556,6 +586,47 @@ export const AiStudioView: React.FC<AiStudioViewProps> = ({
                   );
                 })}
               </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                  <UserRound className="w-3.5 h-3.5 text-indigo-500" />
+                  Preset Karakter Manusia 3D
+                </label>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={realisticCharacterEnabled}
+                  onClick={() => setRealisticCharacterEnabled((prev) => !prev)}
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                    realisticCharacterEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span className="sr-only">Aktifkan Preset Karakter Manusia 3D</span>
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                      realisticCharacterEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+              {realisticCharacterEnabled && (
+                <div className="space-y-2 pt-1">
+                  <select
+                    value={characterPreset}
+                    onChange={(e) => setCharacterPreset(e.target.value as CharacterPresetId)}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                  >
+                    {CHARACTER_PRESETS.map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        {ch.label}
+                      </option>
+                    ))}
+                  </select>
+                  <Character3DPreview presetId={characterPreset} compact />
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">

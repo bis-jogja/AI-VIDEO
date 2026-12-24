@@ -1,5 +1,6 @@
 import {
   AspectRatio,
+  CharacterPresetId,
   LanguageCode,
   MotionPreset,
   ParticleEffect,
@@ -100,6 +101,8 @@ export function generateStoryboard(params: {
   tone: string;
   aspectRatio: AspectRatio;
   visualStyle?: VisualStyle;
+  realisticCharacterEnabled?: boolean;
+  characterPreset?: CharacterPresetId;
 }) {
   return postJson<GeneratedStoryboard>('/api/ai/storyboard', params);
 }
@@ -113,10 +116,17 @@ export function generateVoiceOverAi(params: {
   return postJson<{ audioDataUrl: string; mimeType: string; voice: string }>('/api/ai/voiceover', params);
 }
 
-export function fetchSceneVisualImage(query: string) {
+export function fetchSceneVisualImage(
+  query: string,
+  opts?: { excludeUrls?: string[]; preferHuman?: boolean }
+) {
   return postJson<{ imageUrl: string | null; originalUrl?: string; sourceTitle?: string }>(
     '/api/media/scene-image',
-    { query }
+    {
+      query,
+      excludeUrls: opts?.excludeUrls || [],
+      preferHuman: Boolean(opts?.preferHuman),
+    }
   );
 }
 
@@ -127,6 +137,8 @@ export function generateBatchVideos(params: {
   aspectRatio: AspectRatio;
   style: string;
   visualStyle?: VisualStyle;
+  realisticCharacterEnabled?: boolean;
+  characterPreset?: CharacterPresetId;
 }) {
   return postJson<BatchGeneratedResponse>('/api/ai/batch-generate', params);
 }

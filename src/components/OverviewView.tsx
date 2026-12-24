@@ -8,10 +8,12 @@ import {
   Palette,
   Plus,
   Trash2,
+  UserRound,
 } from 'lucide-react';
 import {
   ActiveWorkspace,
   AspectRatio,
+  CharacterPresetId,
   LanguageCode,
   STUDIO_MEDIA,
   StudioProject,
@@ -19,10 +21,12 @@ import {
 } from '../types/studio';
 import { fetchSceneVisualImage, generateBatchVideos } from '../lib/api';
 import { VISUAL_STYLES, getVisualStyleMeta } from '../lib/visualStyles';
+import { CHARACTER_PRESETS, getCharacterPresetMeta } from '../lib/characterPresets';
 import { createDefaultScene } from '../lib/defaultData';
 import { TranslationStrings } from '../lib/i18n';
 import { makeSafeId } from '../lib/firebase';
 import { IntroTemplatesSection } from './IntroTemplatesSection';
+import { Character3DPreview } from './Character3DPreview';
 
 const PRIMARY_STYLE_IDS: VisualStyle[] = [
   'seedance-motion',
@@ -68,6 +72,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [style, setStyle] = useState('hangat, sinematik, dan menyentuh hati');
   const [visualStyle, setVisualStyle] = useState<VisualStyle>('ghibli');
   const [showAllStyles, setShowAllStyles] = useState(false);
+  const [realisticCharacterEnabled, setRealisticCharacterEnabled] = useState(true);
+  const [characterPreset, setCharacterPreset] = useState<CharacterPresetId>('pemuda-kahfi');
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState('');
   const [error, setError] = useState('');
@@ -92,41 +98,60 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         aspectRatio,
         style,
         visualStyle,
+        realisticCharacterEnabled,
+        characterPreset,
       });
 
-      // Deduplicate English Wikimedia queries so batch image matching stays fast & free
-      const uniqueQueries = Array.from(
-        new Set(
-          result.videos
-            .flatMap((v) => v.scenes.slice(0, 6).map((sc) => (sc.visualSearchQuery || '').trim()))
-            .filter(Boolean)
-        )
-      ).slice(0, 18);
+      const preferHuman =
+        realisticCharacterEnabled ||
+        visualStyle === 'seedance-motion' ||
+        visualStyle === 'realistic' ||
+        visualStyle === 'cinematic-epic';
 
-      const imageByQuery = new Map<string, string>();
-      if (uniqueQueries.length > 0) {
-        setLoadingStep(`Mencocokkan visual topik (0/${uniqueQueries.length})...`);
+      const usedUrls: string[] = [];
+      const imageBySceneKey = new Map<string, string>();
+      const sceneTasks: Array<{ key: string; query: string }> = [];
+      result.videos.forEach((v, vIdx) => {
+        v.scenes.slice(0, 6).forEach((sc, sIdx) => {
+          const query = (sc.visualSearchQuery || '').trim();
+          if (query && sceneTasks.length < 24) {
+            sceneTasks.push({ key: `${vIdx}-${sIdx}`, query });
+          }
+        });
+      });
+
+      if (sceneTasks.length > 0) {
+        setLoadingStep(`Mencocokkan visual unik tiap adegan (0/${sceneTasks.length})...`);
         let doneCount = 0;
-        for (let i = 0; i < uniqueQueries.length; i += 3) {
-          const chunk = uniqueQueries.slice(i, i + 3);
+        for (let i = 0; i < sceneTasks.length; i += 2) {
+          const chunk = sceneTasks.slice(i, i + 2);
           const outcomes = await Promise.allSettled(
-            chunk.map((q) => fetchSceneVisualImage(q))
+            chunk.map((item) =>
+              fetchSceneVisualImage(item.query, { excludeUrls: usedUrls, preferHuman })
+            )
           );
           outcomes.forEach((outcome, idx) => {
             doneCount += 1;
             if (outcome.status === 'fulfilled' && outcome.value?.imageUrl) {
-              imageByQuery.set(chunk[idx], outcome.value.imageUrl);
+              imageBySceneKey.set(chunk[idx].key, outcome.value.imageUrl);
+              usedUrls.push(outcome.value.imageUrl);
+              if (outcome.value.originalUrl) usedUrls.push(outcome.value.originalUrl);
             }
           });
-          setLoadingStep(`Mencocokkan visual topik (${doneCount}/${uniqueQueries.length})...`);
+          setLoadingStep(`Mencocokkan visual unik tiap adegan (${doneCount}/${sceneTasks.length})...`);
         }
       }
 
       const activeStyleMeta = getVisualStyleMeta(visualStyle);
-      const generatedProjects: StudioProject[] = result.videos.map((v) => {
+      const motionCycle = ['ken-burns', 'pan-right', 'pulse', 'pan-left'] as const;
+      const seedanceTransitions = ['blur-dissolve', 'light-leak', 'wipe-circle', 'zoom'] as const;
+      const effectCycle = ['rays', 'orbs', 'grain'] as const;
+
+      const generatedProjects: StudioProject[] = result.videos.map((v, vIdx) => {
         const scenes = v.scenes.slice(0, 6).map((sc, sIdx) => {
           const q = (sc.visualSearchQuery || '').trim();
-          const matchedUrl = q ? imageByQuery.get(q) || '' : '';
+          const matchedUrl = imageBySceneKey.get(`${vIdx}-${sIdx}`) || '';
+          const zoomIn = sIdx % 2 === 0;
           return createDefaultScene({
             id: makeSafeId('scn'),
             headline: sc.headline.slice(0, 120),
@@ -142,28 +167,32 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             visualBackdrop: sc.visualBackdrop || 'historic-ruins',
             visualPrompt: sc.visualPrompt || '',
             visualSearchQuery: q,
-            textAnimation: sIdx === 0 ? 'zoom-pop' : 'slide-up',
+            realisticCharacterEnabled,
+            characterPreset,
+            keyframeScaleStart: zoomIn ? 1.0 : 1.16,
+            keyframeScaleEnd: zoomIn ? 1.18 : 1.02,
+            textAnimation: sIdx === 0 ? 'zoom-pop' : sIdx % 2 === 0 ? 'fade' : 'slide-up',
             transition:
               visualStyle === 'seedance-motion'
-                ? sIdx % 2 === 0
-                  ? 'blur-dissolve'
-                  : 'light-leak'
+                ? seedanceTransitions[sIdx % seedanceTransitions.length]
                 : visualStyle === 'cinematic-epic'
-                  ? 'cinema-curtain'
+                  ? sIdx % 2 === 0
+                    ? 'cinema-curtain'
+                    : 'blur-dissolve'
                   : visualStyle === 'ghibli'
                     ? 'fade'
                     : sIdx % 2 === 0
                       ? 'fade'
                       : 'slide-left',
             effect:
-              visualStyle === 'seedance-motion' ||
-              visualStyle === 'ghibli' ||
-              visualStyle === 'cinematic-epic'
-                ? 'rays'
-                : sIdx === 0
+              visualStyle === 'seedance-motion'
+                ? effectCycle[sIdx % effectCycle.length]
+                : visualStyle === 'ghibli' || visualStyle === 'cinematic-epic'
                   ? 'rays'
-                  : 'orbs',
-            motion: sIdx % 2 === 0 ? 'ken-burns' : 'pan-right',
+                  : sIdx === 0
+                    ? 'rays'
+                    : 'orbs',
+            motion: motionCycle[(vIdx + sIdx) % motionCycle.length],
           });
         });
 
@@ -187,6 +216,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               ? 'warm-cinema'
               : 'natural',
           visualStyle,
+          realisticCharacterEnabled,
+          characterPreset,
           language,
           thumbnailImage: firstPhoto,
           copyrightSafe: true,
@@ -197,8 +228,11 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
       });
 
       await onSaveProjectsBatch(generatedProjects);
+      const charNote = realisticCharacterEnabled
+        ? ` Tokoh utama: ${getCharacterPresetMeta(characterPreset).label}.`
+        : '';
       setSummary(
-        `${generatedProjects.length} proyek video bergaya ${activeStyleMeta.label} berhasil dibuat dengan adegan sesuai topik. ${result.batchSummary}`
+        `${generatedProjects.length} proyek video bergaya ${activeStyleMeta.label} berhasil dibuat.${charNote} ${result.batchSummary}`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuat batch video.');
@@ -358,9 +392,86 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             </div>
 
             {visualStyle === 'seedance-motion' && (
-              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                Mode gratis ini menerapkan koreografi gerak kamera halus, transisi cahaya cair, dan sapuan cahaya sinematik langsung di kanvas browser beserta <em>prompt</em> video bergaya Seedance siap salin per adegan (bukan koneksi langsung ke server cloud video berbayar Seedance milik ByteDance).
-              </p>
+              <div className="rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-[11px] text-amber-950 dark:text-amber-200 leading-relaxed space-y-1">
+                <p>
+                  <strong>Transparansi Model:</strong> <strong>Seedance 2.5</strong> milik ByteDance adalah layanan cloud video berbayar pihak ketiga dan <strong>tidak tertanam secara gratis</strong> di aplikasi ini. Hasil render kanvas browser di sini tidak setara model video AI cloud berbayar tersebut.
+                </p>
+                <p>
+                  Mode gratis ini mengoptimalkan foto/lukisan bersejarah berbeda per adegan (prioritas tokoh manusia), gerak kamera &amp; transisi bervariasi, pratinjau karakter 3D lokal, serta <strong>prompt anatomi manusia siap salin</strong> untuk ditempel ke Seedance/Dreamina lalu diunggah kembali ke Editor Video.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Toggle Preset Karakter Manusia 3D + Pratinjau Three.js */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/50 p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <UserRound className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Preset Karakter Manusia 3D (Anatomi &amp; Konsistensi Tokoh)
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Aktifkan agar setiap adegan mengunci proporsi, wajah, busana, dan aksi tokoh utama yang seragam pada prompt AI serta menampilkan pratinjau model 3D artikulasi.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={realisticCharacterEnabled}
+                onClick={() => setRealisticCharacterEnabled((prev) => !prev)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                  realisticCharacterEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+                }`}
+              >
+                <span className="sr-only">Aktifkan Preset Karakter Manusia 3D</span>
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                    realisticCharacterEnabled ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {realisticCharacterEnabled && (
+              <div className="grid lg:grid-cols-12 gap-4 items-start pt-1">
+                <div className="lg:col-span-6 grid sm:grid-cols-2 gap-2.5">
+                  {CHARACTER_PRESETS.map((ch) => {
+                    const active = characterPreset === ch.id;
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => setCharacterPreset(ch.id)}
+                        className={`text-left p-3 rounded-lg border transition-colors space-y-1.5 ${
+                          active
+                            ? 'border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/35 ring-2 ring-indigo-500/25'
+                            : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-400 dark:hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-white/60 shadow-sm shrink-0"
+                            style={{ backgroundColor: ch.primaryRobeHex }}
+                          />
+                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+                            {ch.label}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                          {ch.shortDesc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="lg:col-span-6">
+                  <Character3DPreview presetId={characterPreset} compact />
+                </div>
+              </div>
             )}
           </div>
 

@@ -442,14 +442,22 @@ export const VideoEditorView: React.FC<VideoEditorViewProps> = ({
     setMediaBusy(true);
     setVoStatus('Mencari foto sesuai topik...');
     try {
-      const res = await fetchSceneVisualImage(query);
+      const style = activeScene.visualStyle || project.visualStyle;
+      const preferHuman =
+        style === 'seedance-motion' ||
+        style === 'realistic' ||
+        style === 'cinematic-epic';
+      const excludeUrls = project.scenes
+        .map((s) => s.bgImage)
+        .filter((u): u is string => Boolean(u));
+      const res = await fetchSceneVisualImage(query, { excludeUrls, preferHuman });
       if (res.imageUrl) {
         const cached = new Image();
         cached.crossOrigin = 'anonymous';
         cached.src = res.imageUrl;
         imageCacheRef.current.set(res.imageUrl, cached);
         updateActiveScene({ bgType: 'image', bgImage: res.imageUrl });
-        setVoStatus(`Visual ditemukan${res.sourceTitle ? `: ${res.sourceTitle}` : ''}`);
+        setVoStatus(`Visual baru ditemukan${res.sourceTitle ? `: ${res.sourceTitle}` : ''}`);
       } else {
         setVoStatus('Tidak ada foto cocok ditemukan; memakai latar ilustrasi bergaya.');
         updateActiveScene({ bgType: 'gradient', bgImage: '' });

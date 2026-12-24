@@ -43,6 +43,11 @@ export type VisualBackdrop =
   | 'historic-ruins'
   | 'spiritual-light'
   | 'cozy-room';
+export type CharacterPresetId =
+  | 'pemuda-kahfi'
+  | 'pahlawan-nusantara'
+  | 'pengembara-gurun'
+  | 'narator-modern';
 export type SocialPlatform =
   | 'YouTube'
   | 'YouTube Shorts'
@@ -82,6 +87,8 @@ export interface SceneItem {
   visualBackdrop?: VisualBackdrop;
   visualPrompt?: string;
   visualSearchQuery?: string;
+  realisticCharacterEnabled?: boolean;
+  characterPreset?: CharacterPresetId;
 }
 
 export interface StudioProject {
@@ -104,6 +111,8 @@ export interface StudioProject {
   visualStyle?: VisualStyle;
   voicePreset?: VoicePreset;
   voiceVolume?: number;
+  realisticCharacterEnabled?: boolean;
+  characterPreset?: CharacterPresetId;
   updatedAtIso?: string;
 }
 

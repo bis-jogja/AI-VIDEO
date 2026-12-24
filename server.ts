@@ -108,6 +108,8 @@ app.post('/api/ai/storyboard', async (req: Request, res: Response) => {
     const tone = sanitizeString(req.body?.tone, 100, 'edukatif dan sinematik');
     const aspectRatio = sanitizeString(req.body?.aspectRatio, 10, '16:9');
     const visualStyle = sanitizeString(req.body?.visualStyle, 40, 'ghibli');
+    const realisticCharacterEnabled = Boolean(req.body?.realisticCharacterEnabled);
+    const characterPreset = sanitizeString(req.body?.characterPreset, 40, 'pemuda-kahfi');
 
     if (!topic) {
       res.status(400).json({ error: 'Topik video wajib diisi.' });
@@ -126,18 +128,27 @@ app.post('/api/ai/storyboard', async (req: Request, res: Response) => {
       claymation: 'Handcrafted claymation stop-motion diorama, tactile studio lighting',
       standard: 'Clean natural cinematic photography',
     };
+    const characterHints: Record<string, string> = {
+      'pemuda-kahfi': 'Consistent realistic 3D/live-action human protagonist: young Middle Eastern man in his early 20s, accurate human facial anatomy, expressive eyes, sand-olive linen robe, simple turban, leather sash, natural human posture and motion',
+      'pahlawan-nusantara': 'Consistent realistic 3D/live-action human protagonist: Indonesian historical hero in his late 20s, accurate human facial anatomy, emerald heritage tunic, gold batik sash, traditional headdress, dignified posture',
+      'pengembara-gurun': 'Consistent realistic 3D/live-action human protagonist: wise traveler in his 40s, weathered authentic facial anatomy, deep indigo cloak, cream tunic, carved wooden walking staff',
+      'narator-modern': 'Consistent realistic 3D/live-action human protagonist: modern documentary host in his early 30s, natural balanced human anatomy, slate charcoal tailored jacket, expressive storytelling hands',
+    };
     const styleHint = styleHints[visualStyle] || styleHints.ghibli;
+    const characterDirective = realisticCharacterEnabled
+      ? `\nWAJIB TOKOH UTAMA MANUSIA KONSISTEN: ${characterHints[characterPreset] || characterHints['pemuda-kahfi']}. Sertakan deskripsi anatomi wajah, pakaian, ekspresi, dan aksi tokoh manusia ini di SETIAP "visualPrompt" agar tokoh konsisten hidup antar adegan.`
+      : '';
 
     const data = await runStructuredJson(
       `Buatkan storyboard animasi & video siap edit untuk topik/cerita: "${topic}".
-Jumlah adegan: ${sceneCount}. Bahasa teks & narasi suara: ${language}. Gaya penyampaian: ${tone}. Rasio: ${aspectRatio}. Gaya visual pilihan pengguna: ${visualStyle} (${styleHint}).
+Jumlah adegan: ${sceneCount}. Bahasa teks & narasi suara: ${language}. Gaya penyampaian: ${tone}. Rasio: ${aspectRatio}. Gaya visual pilihan pengguna: ${visualStyle} (${styleHint}).${characterDirective}
 
 ATURAN WAJIB agar visual BENAR-BENAR NYAMBUNG dengan isi cerita (misalnya jika topiknya "Ashabul Kahfi", setiap visual harus tentang gua kuno, pemuda beriman, padang gurun senja, anjing setia, cahaya ilahi — BUKAN pemandangan makanan atau kota modern):
 - "narration": 1-2 kalimat narasi suara voice-over yang alami, hidup, dan enak diucapkan (sekitar 14-24 kata) untuk dibacakan oleh TTS pada adegan ini.
 - "headline": judul singkat di layar (3-6 kata).
 - "subtitle": ringkasan 1 kalimat untuk caption/subtitle di layar.
-- "visualSearchQuery": 2-4 kata kunci BAHASA INGGRIS yang spesifik menggambarkan objek/lokasi nyata foto publik Wikimedia Commons yang SANGAT RELEVAN dengan adegan ini (contoh: "ancient cave sunlight", "jordan desert mountains", "stone ruins arch", "starry night cave", "sleeping dog sunset"). Hindari kata abstrak seperti "concept", "story", "background".
-- "visualPrompt": prompt deskripsi visual detail bahasa Inggris yang menyertakan subjek spesifik adegan ini dan gaya "${styleHint}".
+- "visualSearchQuery": 2-4 kata kunci BAHASA INGGRIS yang BERBEDA DAN SPESIFIK untuk tiap adegan pada foto/lukisan publik Wikimedia Commons. Jika cerita melibatkan tokoh manusia (seperti Ashabul Kahfi, sahabat, sejarah raja/tokoh), WAJIB sertakan subjek manusia/lukisan bersejarah pada sebagian besar adegan dan JANGAN ulang kata kunci yang sama antar adegan (contoh bervariasi: "seven sleepers cave painting", "desert travelers robes sunset", "ancient stone cave sunlight", "bedouin men campfire night", "old oil painting sleeping youth"). Hindari kata abstrak seperti "concept", "story", "background".
+- "visualPrompt": prompt video/gambar realistis bahasa Inggris yang spesifik dan siap pakai untuk Seedance/AI Video, berisi: [jenis shot kamera berbeda per adegan: wide/medium/close-up/low-angle] + [deskripsi fisik tokoh manusia utama yang konsisten (pakaian, ekspresi, tindakan)] + [latar lokasi] + [gerakan kamera halus] + gaya "${styleHint}".
 - "visualBackdrop": pilih SATU kategori latar artistik paling sesuai isi adegan: "cave-desert" | "mountain-sky" | "nature-forest" | "ocean-horizon" | "city-night" | "historic-ruins" | "spiritual-light" | "cozy-room".
 - "bgColorA", "bgColorB", "accentColor": kode warna hex (#RRGGBB) harmonis yang menggambarkan suasana adegan ini.
 - "durationSec": durasi estimasi (6-10 detik agar cukup untuk narasi suara).`,
@@ -297,6 +308,15 @@ const ALLOWED_MEDIA_HOSTS = new Set(['upload.wikimedia.org', 'commons.wikimedia.
 app.post('/api/media/scene-image', async (req: Request, res: Response) => {
   try {
     const query = sanitizeString(req.body?.query, 120);
+    const preferHuman = Boolean(req.body?.preferHuman);
+    const excludeSet = new Set<string>(
+      Array.isArray(req.body?.excludeUrls)
+        ? req.body.excludeUrls
+            .filter((u: unknown): u is string => typeof u === 'string')
+            .map((u: string) => u.trim())
+            .slice(0, 80)
+        : []
+    );
     if (!query) {
       res.json({ imageUrl: null, sourceTitle: '' });
       return;
@@ -307,7 +327,7 @@ app.post('/api/media/scene-image', async (req: Request, res: Response) => {
     apiUrl.searchParams.set('format', 'json');
     apiUrl.searchParams.set('generator', 'search');
     apiUrl.searchParams.set('gsrnamespace', '6'); // File namespace
-    apiUrl.searchParams.set('gsrlimit', '10');
+    apiUrl.searchParams.set('gsrlimit', '20');
     apiUrl.searchParams.set('gsrsearch', `${query} filetype:bitmap`);
     apiUrl.searchParams.set('prop', 'imageinfo');
     apiUrl.searchParams.set('iiprop', 'url|size|mime');
@@ -345,7 +365,8 @@ app.post('/api/media/scene-image', async (req: Request, res: Response) => {
     };
 
     const pages = Object.values(json.query?.pages || {});
-    const badWords = /diagram|chart|map|logo|icon|coat of arms|flag|stamp|coin|manuscript|text|scan|document|table/i;
+    const badWords = /diagram|chart|map|logo|icon|coat of arms|flag|stamp|coin|manuscript|text|scan|document|table|floorplan|sketch/i;
+    const humanWords = /man|men|woman|women|person|people|youth|boy|girl|traveler|pilgrim|sleepers|portrait|warrior|scholar|king|shepherd|bedouin|painting|fresco|mural|figure/i;
 
     const candidates = pages
       .map((p) => {
@@ -370,13 +391,21 @@ app.post('/api/media/scene-image', async (req: Request, res: Response) => {
         } catch {
           return null;
         }
+        const proxiedUrl = `/api/media/proxy?url=${encodeURIComponent(rawUrl)}`;
+        if (excludeSet.has(rawUrl) || excludeSet.has(proxiedUrl)) return null;
+
+        let score = Math.min(w, 2000) / 1000 + (ratio >= 1.15 && ratio <= 2.0 ? 1.5 : 0.4);
+        if (preferHuman && humanWords.test(title)) {
+          score += 2.2;
+        }
         return {
           title,
           rawUrl,
-          score: Math.min(w, 2000) / 1000 + (ratio >= 1.15 && ratio <= 2.0 ? 1.5 : 0.4),
+          proxiedUrl,
+          score,
         };
       })
-      .filter((x): x is { title: string; rawUrl: string; score: number } => Boolean(x))
+      .filter((x): x is { title: string; rawUrl: string; proxiedUrl: string; score: number } => Boolean(x))
       .sort((a, b) => b.score - a.score);
 
     const best = candidates[0];
@@ -385,8 +414,7 @@ app.post('/api/media/scene-image', async (req: Request, res: Response) => {
       return;
     }
 
-    const proxiedUrl = `/api/media/proxy?url=${encodeURIComponent(best.rawUrl)}`;
-    res.json({ imageUrl: proxiedUrl, originalUrl: best.rawUrl, sourceTitle: best.title });
+    res.json({ imageUrl: best.proxiedUrl, originalUrl: best.rawUrl, sourceTitle: best.title });
   } catch (err) {
     console.warn('Scene image lookup error:', err instanceof Error ? err.message : err);
     res.json({ imageUrl: null, sourceTitle: '' });
@@ -445,6 +473,8 @@ app.post('/api/ai/batch-generate', async (req: Request, res: Response) => {
     const aspectRatio = sanitizeString(req.body?.aspectRatio, 10, '9:16');
     const style = sanitizeString(req.body?.style, 80, 'edukatif cepat');
     const visualStyle = sanitizeString(req.body?.visualStyle, 40, 'ghibli');
+    const realisticCharacterEnabled = Boolean(req.body?.realisticCharacterEnabled);
+    const characterPreset = sanitizeString(req.body?.characterPreset, 40, 'pemuda-kahfi');
 
     if (!niche) {
       res.status(400).json({ error: 'Niche atau tema utama wajib diisi.' });
@@ -463,11 +493,20 @@ app.post('/api/ai/batch-generate', async (req: Request, res: Response) => {
       claymation: 'Handcrafted claymation stop-motion diorama, tactile studio lighting',
       standard: 'Clean natural cinematic photography',
     };
+    const characterHints: Record<string, string> = {
+      'pemuda-kahfi': 'Consistent realistic 3D/live-action human protagonist: young Middle Eastern man in his early 20s, accurate human facial anatomy, expressive eyes, sand-olive linen robe, simple turban, leather sash, natural human posture and motion',
+      'pahlawan-nusantara': 'Consistent realistic 3D/live-action human protagonist: Indonesian historical hero in his late 20s, accurate human facial anatomy, emerald heritage tunic, gold batik sash, traditional headdress, dignified posture',
+      'pengembara-gurun': 'Consistent realistic 3D/live-action human protagonist: wise traveler in his 40s, weathered authentic facial anatomy, deep indigo cloak, cream tunic, carved wooden walking staff',
+      'narator-modern': 'Consistent realistic 3D/live-action human protagonist: modern documentary host in his early 30s, natural balanced human anatomy, slate charcoal tailored jacket, expressive storytelling hands',
+    };
     const styleHint = styleHints[visualStyle] || styleHints.ghibli;
+    const characterDirective = realisticCharacterEnabled
+      ? `\nWAJIB TOKOH UTAMA MANUSIA KONSISTEN: ${characterHints[characterPreset] || characterHints['pemuda-kahfi']}. Sertakan deskripsi anatomi manusia, pakaian, ekspresi, dan aksi tokoh utama ini pada SETIAP "visualPrompt", dan arahkan "visualSearchQuery" ke foto/lukisan tokoh manusia yang relevan.`
+      : '';
 
     const data = await runStructuredJson(
       `Buatkan tepat ${count} ide dan blueprint video berbeda dalam sekali jalan untuk niche/tema: "${niche}".
-Bahasa: ${language}. Format rasio: ${aspectRatio}. Gaya narasi: ${style}. Gaya visual AI pilihan pengguna: ${visualStyle} (${styleHint}).
+Bahasa: ${language}. Format rasio: ${aspectRatio}. Gaya narasi: ${style}. Gaya visual AI pilihan pengguna: ${visualStyle} (${styleHint}).${characterDirective}
 
 ATURAN WAJIB agar setiap adegan BENAR-BENAR NYAMBUNG dengan narasi sejarah atau kisah (contoh: untuk kisah Ashabul Kahfi atau sejarah Islam/Nusantara, visual harus bertema gua kuno, gurun senja, reruntuhan batu sejarah, cahaya spiritual, langit malam berbintang — BUKAN makanan atau kota modern acak):
 - Setiap video memiliki hook 3 detik, judul menarik tanpa clickbait melanggar kebijakan YouTube, deskripsi singkat, tags relevan, slot jam unggah terbaik WIB, dan 3 adegan inti.
@@ -475,8 +514,8 @@ ATURAN WAJIB agar setiap adegan BENAR-BENAR NYAMBUNG dengan narasi sejarah atau 
   - "headline": judul singkat layar (3-6 kata).
   - "subtitle": ringkasan 1 kalimat caption.
   - "narration": 1-2 kalimat narasi suara alami untuk dibacakan voice-over (sekitar 12-20 kata).
-  - "visualSearchQuery": 2-4 kata kunci BAHASA INGGRIS spesifik objek/lokasi nyata foto publik Wikimedia Commons yang sangat relevan dengan adegan ini (contoh: "ancient stone cave sunlight", "desert canyon sunset", "historic ruins arch", "starry desert night").
-  - "visualPrompt": deskripsi visual detail bahasa Inggris yang menyertakan subjek spesifik adegan ini dan gaya "${styleHint}".
+  - "visualSearchQuery": 2-4 kata kunci BAHASA INGGRIS spesifik dan BERBEDA antar setiap adegan pada foto/lukisan publik Wikimedia Commons. Jika cerita melibatkan manusia (seperti Ashabul Kahfi), sertakan subjek manusia/lukisan bersejarah yang bervariasi (contoh: "seven sleepers cave painting", "desert travelers robes sunset", "ancient cave sunlight", "bedouin men night campfire").
+  - "visualPrompt": prompt video realistis bahasa Inggris siap pakai untuk Seedance/AI Video, berisi jenis shot kamera berbeda + deskripsi fisik tokoh manusia utama yang konsisten (pakaian, ekspresi, aksi) + latar + gerakan kamera halus + gaya "${styleHint}".
   - "visualBackdrop": pilih SATU kategori latar artistik paling sesuai: "cave-desert" | "mountain-sky" | "nature-forest" | "ocean-horizon" | "city-night" | "historic-ruins" | "spiritual-light" | "cozy-room".
   - "bgColorA", "bgColorB", "accentColor": kode warna hex (#RRGGBB) harmonis sesuai suasana cerita adegan.
   - "durationSec": 5 hingga 8 detik.`,
