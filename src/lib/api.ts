@@ -81,6 +81,13 @@ export interface BatchGeneratedResponse {
     scenes: Array<{
       headline: string;
       subtitle: string;
+      narration?: string;
+      visualSearchQuery?: string;
+      visualPrompt?: string;
+      visualBackdrop?: VisualBackdrop;
+      bgColorA?: string;
+      bgColorB?: string;
+      accentColor?: string;
       durationSec: number;
     }>;
   }>;
@@ -119,6 +126,7 @@ export function generateBatchVideos(params: {
   count: number;
   aspectRatio: AspectRatio;
   style: string;
+  visualStyle?: VisualStyle;
 }) {
   return postJson<BatchGeneratedResponse>('/api/ai/batch-generate', params);
 }

@@ -47,12 +47,16 @@ export function getCssFilter(filter: ColorFilter, brightness = 100, contrast = 1
 
 function getVisualStyleCssFilter(style?: SceneItem['visualStyle']): string {
   switch (style) {
+    case 'seedance-motion':
+      return 'contrast(114%) saturate(122%) brightness(103%)';
     case 'ghibli':
       return 'saturate(128%) contrast(104%) brightness(106%) sepia(10%)';
     case 'anime':
       return 'saturate(138%) contrast(118%) brightness(102%)';
     case 'cartoon-3d':
       return 'saturate(134%) contrast(112%) brightness(107%)';
+    case 'cinematic-epic':
+      return 'contrast(120%) saturate(112%) brightness(96%) sepia(14%)';
     case 'realistic':
       return 'contrast(108%) saturate(102%) brightness(98%)';
     case 'illustration-2d':
@@ -662,7 +666,32 @@ function drawVisualStyleOverlay(
   if (!style || style === 'standard' || style === 'realistic') return;
   ctx.save();
 
-  if (style === 'ghibli') {
+  if (style === 'seedance-motion') {
+    // Fluid drifting anamorphic light sweep + atmospheric depth particles
+    const sweepX = width * (0.2 + 0.6 * (0.5 + 0.5 * Math.sin(t * 0.45)));
+    const sweepY = height * (0.28 + 0.14 * Math.cos(t * 0.35));
+    const sweep = ctx.createRadialGradient(sweepX, sweepY, 0, sweepX, sweepY, width * 0.62);
+    sweep.addColorStop(0, 'rgba(103, 232, 249, 0.18)');
+    sweep.addColorStop(0.45, 'rgba(129, 140, 248, 0.1)');
+    sweep.addColorStop(1, 'transparent');
+    ctx.fillStyle = sweep;
+    ctx.fillRect(0, 0, width, height);
+
+    const vig = ctx.createRadialGradient(width / 2, height / 2, width * 0.24, width / 2, height / 2, width * 0.72);
+    vig.addColorStop(0, 'transparent');
+    vig.addColorStop(1, 'rgba(2, 6, 23, 0.36)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.fillStyle = 'rgba(224, 242, 254, 0.32)';
+    for (let i = 0; i < 14; i++) {
+      const px = ((i * 89 + t * 28) % width + width) % width;
+      const py = ((i * 61 + Math.sin(t * 0.8 + i) * 26) % height + height) % height;
+      ctx.beginPath();
+      ctx.arc(px, py, 1.4 + (i % 2) * 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (style === 'ghibli') {
     const warm = ctx.createRadialGradient(width * 0.78, height * 0.2, 0, width * 0.78, height * 0.2, width * 0.65);
     warm.addColorStop(0, 'rgba(255, 236, 179, 0.24)');
     warm.addColorStop(0.6, 'rgba(186, 230, 253, 0.08)');
@@ -697,6 +726,25 @@ function drawVisualStyleOverlay(
     glow.addColorStop(1, 'rgba(49, 46, 129, 0.28)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, width, height);
+  } else if (style === 'cinematic-epic') {
+    // Dramatic golden-hour flare + deep teal shadow vignette + anamorphic bars
+    const flare = ctx.createRadialGradient(width * 0.22, height * 0.22, 0, width * 0.22, height * 0.22, width * 0.72);
+    flare.addColorStop(0, 'rgba(251, 191, 36, 0.24)');
+    flare.addColorStop(0.55, 'rgba(15, 23, 42, 0.08)');
+    flare.addColorStop(1, 'rgba(12, 74, 110, 0.32)');
+    ctx.fillStyle = flare;
+    ctx.fillRect(0, 0, width, height);
+
+    const vig = ctx.createRadialGradient(width / 2, height / 2, width * 0.25, width / 2, height / 2, width * 0.74);
+    vig.addColorStop(0, 'transparent');
+    vig.addColorStop(1, 'rgba(2, 6, 23, 0.5)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
+
+    const bar = Math.round(height * 0.075);
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
+    ctx.fillRect(0, 0, width, bar);
+    ctx.fillRect(0, height - bar, width, bar);
   } else if (style === 'illustration-2d') {
     const pad = Math.round(Math.min(width, height) * 0.025);
     ctx.strokeStyle = 'rgba(254, 243, 199, 0.35)';

@@ -23,11 +23,13 @@ export type TransitionEasing = 'smooth' | 'snappy' | 'dramatic';
 export type ParticleEffect = 'none' | 'orbs' | 'confetti' | 'rays' | 'rain' | 'grain';
 export type MotionPreset = 'ken-burns' | 'pan-right' | 'pan-left' | 'pulse' | 'shake' | 'static';
 export type VisualStyle =
+  | 'seedance-motion'
   | 'ghibli'
-  | 'anime'
   | 'cartoon-3d'
-  | 'realistic'
+  | 'anime'
+  | 'cinematic-epic'
   | 'illustration-2d'
+  | 'realistic'
   | 'nusantara-fantasy'
   | 'claymation'
   | 'standard';

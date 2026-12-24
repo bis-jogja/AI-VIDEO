@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import {
   ArrowRight,
+  Check,
   Film,
   Layers,
   Loader2,
+  Palette,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -13,12 +15,29 @@ import {
   LanguageCode,
   STUDIO_MEDIA,
   StudioProject,
+  VisualStyle,
 } from '../types/studio';
-import { generateBatchVideos } from '../lib/api';
+import { fetchSceneVisualImage, generateBatchVideos } from '../lib/api';
+import { VISUAL_STYLES, getVisualStyleMeta } from '../lib/visualStyles';
 import { createDefaultScene } from '../lib/defaultData';
 import { TranslationStrings } from '../lib/i18n';
 import { makeSafeId } from '../lib/firebase';
 import { IntroTemplatesSection } from './IntroTemplatesSection';
+
+const PRIMARY_STYLE_IDS: VisualStyle[] = [
+  'seedance-motion',
+  'ghibli',
+  'cartoon-3d',
+  'anime',
+  'cinematic-epic',
+  'illustration-2d',
+];
+
+const QUICK_STORY_TOPICS = [
+  'Kisah Ashabul Kahfi',
+  'Sejarah Majapahit',
+  'Kisah Inspiratif Sahabat Nabi',
+];
 
 interface OverviewViewProps {
   t: TranslationStrings;
@@ -43,18 +62,26 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   onDeleteProject,
   onNavigate,
 }) => {
-  const [niche, setNiche] = useState('Tips Produktivitas & Teknologi Kreatif');
-  const [count, setCount] = useState(10);
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
-  const [style, setStyle] = useState('ringkas dan visual dinamis');
+  const [niche, setNiche] = useState('Kisah Ashabul Kahfi & Sejarah Peradaban Islam');
+  const [count, setCount] = useState(5);
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
+  const [style, setStyle] = useState('hangat, sinematik, dan menyentuh hati');
+  const [visualStyle, setVisualStyle] = useState<VisualStyle>('ghibli');
+  const [showAllStyles, setShowAllStyles] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingStep, setLoadingStep] = useState('');
   const [error, setError] = useState('');
   const [summary, setSummary] = useState('');
+
+  const primaryStyles = VISUAL_STYLES.filter((s) => PRIMARY_STYLE_IDS.includes(s.id));
+  const extraStyles = VISUAL_STYLES.filter((s) => !PRIMARY_STYLE_IDS.includes(s.id));
+  const visibleStyles = showAllStyles ? VISUAL_STYLES : primaryStyles;
 
   const handleBatchGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!niche.trim()) return;
     setLoading(true);
+    setLoadingStep('Menyusun naskah & adegan sesuai cerita...');
     setError('');
     setSummary('');
     try {
@@ -64,26 +91,83 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
         count,
         aspectRatio,
         style,
+        visualStyle,
       });
 
-      const generatedProjects: StudioProject[] = result.videos.map((v, idx) => {
-        const media = STUDIO_MEDIA[Math.abs(v.mediaIndex ?? idx) % STUDIO_MEDIA.length];
+      // Deduplicate English Wikimedia queries so batch image matching stays fast & free
+      const uniqueQueries = Array.from(
+        new Set(
+          result.videos
+            .flatMap((v) => v.scenes.slice(0, 6).map((sc) => (sc.visualSearchQuery || '').trim()))
+            .filter(Boolean)
+        )
+      ).slice(0, 18);
+
+      const imageByQuery = new Map<string, string>();
+      if (uniqueQueries.length > 0) {
+        setLoadingStep(`Mencocokkan visual topik (0/${uniqueQueries.length})...`);
+        let doneCount = 0;
+        for (let i = 0; i < uniqueQueries.length; i += 3) {
+          const chunk = uniqueQueries.slice(i, i + 3);
+          const outcomes = await Promise.allSettled(
+            chunk.map((q) => fetchSceneVisualImage(q))
+          );
+          outcomes.forEach((outcome, idx) => {
+            doneCount += 1;
+            if (outcome.status === 'fulfilled' && outcome.value?.imageUrl) {
+              imageByQuery.set(chunk[idx], outcome.value.imageUrl);
+            }
+          });
+          setLoadingStep(`Mencocokkan visual topik (${doneCount}/${uniqueQueries.length})...`);
+        }
+      }
+
+      const activeStyleMeta = getVisualStyleMeta(visualStyle);
+      const generatedProjects: StudioProject[] = result.videos.map((v) => {
         const scenes = v.scenes.slice(0, 6).map((sc, sIdx) => {
-          const scMedia = STUDIO_MEDIA[(idx + sIdx) % STUDIO_MEDIA.length];
+          const q = (sc.visualSearchQuery || '').trim();
+          const matchedUrl = q ? imageByQuery.get(q) || '' : '';
           return createDefaultScene({
             id: makeSafeId('scn'),
             headline: sc.headline.slice(0, 120),
             subtitle: sc.subtitle.slice(0, 220),
-            durationSec: Math.max(2, Math.min(12, sc.durationSec || 4)),
-            bgImage: scMedia.url,
-            accentColor: scMedia.accent,
+            narration: (sc.narration || sc.subtitle).slice(0, 700),
+            durationSec: Math.max(4, Math.min(12, sc.durationSec || 6)),
+            bgType: matchedUrl ? 'image' : 'gradient',
+            bgImage: matchedUrl,
+            bgColorA: sc.bgColorA || '#10243d',
+            bgColorB: sc.bgColorB || '#264653',
+            accentColor: sc.accentColor || '#f59e0b',
+            visualStyle,
+            visualBackdrop: sc.visualBackdrop || 'historic-ruins',
+            visualPrompt: sc.visualPrompt || '',
+            visualSearchQuery: q,
             textAnimation: sIdx === 0 ? 'zoom-pop' : 'slide-up',
-            transition: sIdx % 2 === 0 ? 'fade' : 'slide-left',
-            effect: sIdx === 0 ? 'rays' : 'orbs',
+            transition:
+              visualStyle === 'seedance-motion'
+                ? sIdx % 2 === 0
+                  ? 'blur-dissolve'
+                  : 'light-leak'
+                : visualStyle === 'cinematic-epic'
+                  ? 'cinema-curtain'
+                  : visualStyle === 'ghibli'
+                    ? 'fade'
+                    : sIdx % 2 === 0
+                      ? 'fade'
+                      : 'slide-left',
+            effect:
+              visualStyle === 'seedance-motion' ||
+              visualStyle === 'ghibli' ||
+              visualStyle === 'cinematic-epic'
+                ? 'rays'
+                : sIdx === 0
+                  ? 'rays'
+                  : 'orbs',
             motion: sIdx % 2 === 0 ? 'ken-burns' : 'pan-right',
           });
         });
 
+        const firstPhoto = scenes.find((s) => s.bgImage)?.bgImage || '';
         const totalDuration = scenes.reduce((sum, s) => sum + s.durationSec, 0);
         return {
           id: makeSafeId('proj'),
@@ -94,12 +178,19 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           resolution: '1080p',
           fps: 30,
           status: 'draft',
-          soundtrackPreset: 'lofi-calm',
-          colorFilter: 'warm-cinema',
+          soundtrackPreset:
+            visualStyle === 'cinematic-epic' ? 'cinematic-drone' : 'ambient-pad',
+          colorFilter:
+            visualStyle === 'seedance-motion' ||
+            visualStyle === 'ghibli' ||
+            visualStyle === 'cinematic-epic'
+              ? 'warm-cinema'
+              : 'natural',
+          visualStyle,
           language,
-          thumbnailImage: media.url,
+          thumbnailImage: firstPhoto,
           copyrightSafe: true,
-          durationSec: Math.max(3, totalDuration),
+          durationSec: Math.max(4, totalDuration),
           scenes,
           tags: (v.tags || []).slice(0, 12),
         };
@@ -107,12 +198,13 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
       await onSaveProjectsBatch(generatedProjects);
       setSummary(
-        `${generatedProjects.length} proyek video berhasil dibuat dan disimpan. ${result.batchSummary}`
+        `${generatedProjects.length} proyek video bergaya ${activeStyleMeta.label} berhasil dibuat dengan adegan sesuai topik. ${result.batchSummary}`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal membuat batch video.');
     } finally {
       setLoading(false);
+      setLoadingStep('');
     }
   };
 
@@ -209,75 +301,155 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </span>
         </div>
 
-        <form onSubmit={handleBatchGenerate} className="grid md:grid-cols-12 gap-4 items-end">
-          <div className="md:col-span-5 space-y-1.5">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Niche atau Topik Utama
-            </label>
-            <input
-              type="text"
-              value={niche}
-              onChange={(e) => setNiche(e.target.value)}
-              placeholder="Contoh: Kuliner Daerah Indonesia atau Fakta Sejarah"
-              className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
+        <form onSubmit={handleBatchGenerate} className="space-y-5">
+          {/* Panel Pilihan Gaya Visual AI */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Palette className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Pilih Gaya Visual AI
+                </span>
+              </div>
+              {extraStyles.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllStyles((prev) => !prev)}
+                  className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  {showAllStyles ? 'Tampilkan 6 gaya utama' : `Lihat ${extraStyles.length} gaya lainnya`}
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {visibleStyles.map((st) => {
+                const selected = visualStyle === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setVisualStyle(st.id)}
+                    aria-pressed={selected}
+                    className={`group text-left rounded-lg border overflow-hidden transition-colors flex flex-col ${
+                      selected
+                        ? 'border-indigo-600 ring-2 ring-indigo-500/30 bg-indigo-50/50 dark:bg-indigo-950/35'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/60 hover:border-slate-400 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <div className={`h-10 w-full bg-gradient-to-br ${st.accentGradient} relative`}>
+                      {selected && (
+                        <span className="w-5 h-5 rounded-md bg-white text-indigo-600 flex items-center justify-center shadow-sm absolute top-2 right-2">
+                          <Check className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-2.5 space-y-1 flex-1">
+                      <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+                        {st.label}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 leading-snug">
+                        {st.shortDesc}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {visualStyle === 'seedance-motion' && (
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                Mode gratis ini menerapkan koreografi gerak kamera halus, transisi cahaya cair, dan sapuan cahaya sinematik langsung di kanvas browser beserta <em>prompt</em> video bergaya Seedance siap salin per adegan (bukan koneksi langsung ke server cloud video berbayar Seedance milik ByteDance).
+              </p>
+            )}
           </div>
 
-          <div className="md:col-span-2 space-y-1.5">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Jumlah Video
-            </label>
-            <select
-              value={count}
-              onChange={(e) => setCount(Number(e.target.value))}
-              className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 tabular-nums"
-            >
-              {[5, 10, 15, 20].map((num) => (
-                <option key={num} value={num}>
-                  {num} video
-                </option>
+          <div className="grid md:grid-cols-12 gap-4 items-end">
+            <div className="md:col-span-5 space-y-1.5">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Niche, Sejarah, atau Judul Kisah
+              </label>
+              <input
+                type="text"
+                value={niche}
+                onChange={(e) => setNiche(e.target.value)}
+                placeholder="Contoh: Kisah Ashabul Kahfi atau Sejarah Nusantara"
+                className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            <div className="md:col-span-2 space-y-1.5">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Jumlah Video
+              </label>
+              <select
+                value={count}
+                onChange={(e) => setCount(Number(e.target.value))}
+                className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 tabular-nums"
+              >
+                {[3, 5, 10, 15, 20].map((num) => (
+                  <option key={num} value={num}>
+                    {num} video
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-2 space-y-1.5">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Rasio Layar
+              </label>
+              <select
+                value={aspectRatio}
+                onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
+                className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="16:9">16:9 YouTube</option>
+                <option value="9:16">9:16 Shorts / TikTok</option>
+                <option value="1:1">1:1 Feed</option>
+                <option value="4:5">4:5 Portrait</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-3">
+              <button
+                type="submit"
+                disabled={loading || !niche.trim()}
+                className="w-full px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-medium transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              >
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}
+                {loading ? loadingStep || 'Membuat Batch...' : t.batchAction}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex items-center gap-2 flex-1 min-w-[240px]">
+              <label htmlFor="batch-style" className="shrink-0">
+                Gaya narasi:
+              </label>
+              <input
+                id="batch-style"
+                type="text"
+                value={style}
+                onChange={(e) => setStyle(e.target.value)}
+                className="flex-1 max-w-sm px-2.5 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-800 bg-transparent text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-slate-400">Contoh cepat:</span>
+              {QUICK_STORY_TOPICS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setNiche(preset)}
+                  className="px-2 py-1 text-[11px] rounded-md border border-slate-200 dark:border-slate-800 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                >
+                  {preset}
+                </button>
               ))}
-            </select>
-          </div>
-
-          <div className="md:col-span-2 space-y-1.5">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-              Rasio Layar
-            </label>
-            <select
-              value={aspectRatio}
-              onChange={(e) => setAspectRatio(e.target.value as AspectRatio)}
-              className="w-full px-3 py-2.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="9:16">9:16 Shorts / TikTok</option>
-              <option value="16:9">16:9 YouTube</option>
-              <option value="1:1">1:1 Feed</option>
-              <option value="4:5">4:5 Portrait</option>
-            </select>
-          </div>
-
-          <div className="md:col-span-3">
-            <button
-              type="submit"
-              disabled={loading || !niche.trim()}
-              className="w-full px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-medium transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}
-              {loading ? 'Membuat Batch...' : t.batchAction}
-            </button>
-          </div>
-
-          <div className="md:col-span-12 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-            <label htmlFor="batch-style" className="shrink-0">
-              Gaya narasi:
-            </label>
-            <input
-              id="batch-style"
-              type="text"
-              value={style}
-              onChange={(e) => setStyle(e.target.value)}
-              className="flex-1 max-w-md px-2.5 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-800 bg-transparent text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-            />
+            </div>
           </div>
         </form>
 
@@ -406,13 +578,20 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 key={proj.id}
                 className="group border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl overflow-hidden flex flex-col"
               >
-                <div className="aspect-video relative bg-slate-900 overflow-hidden">
-                  <img
-                    src={proj.thumbnailImage || STUDIO_MEDIA[0].url}
-                    alt={proj.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
+                <div
+                  className="aspect-video relative overflow-hidden"
+                  style={{
+                    background: `linear-gradient(135deg, ${proj.scenes[0]?.bgColorA || '#0f172a'}, ${proj.scenes[0]?.bgColorB || '#1e293b'})`,
+                  }}
+                >
+                  {proj.thumbnailImage && (
+                    <img
+                      src={proj.thumbnailImage}
+                      alt={proj.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  )}
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent" />
                   <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-xs text-white tabular-nums">
                     <span>{proj.aspectRatio} · {proj.resolution}</span>
@@ -430,10 +609,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                     </p>
                   </div>
 
-                  <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-2">
                     <span>{proj.scenes.length} adegan</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{proj.copyrightSafe ? 'Aman hak cipta' : 'Periksa audio'}</span>
+                    {proj.visualStyle && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{getVisualStyleMeta(proj.visualStyle).label}</span>
+                      </>
+                    )}
                     <span aria-hidden="true">·</span>
                     <span className="capitalize">{proj.status}</span>
                   </div>

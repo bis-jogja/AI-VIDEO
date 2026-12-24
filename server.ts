@@ -115,11 +115,13 @@ app.post('/api/ai/storyboard', async (req: Request, res: Response) => {
     }
 
     const styleHints: Record<string, string> = {
+      'seedance-motion': 'Seedance cinematic multi-shot video prompt: smooth slow dolly-in camera movement, fluid realistic motion, atmospheric lighting continuity, authentic historical wardrobe and environment',
       ghibli: 'Studio Ghibli hand-painted watercolor anime style, warm golden sky, expressive clouds, nostalgic lighting',
-      realistic: 'Photorealistic live-action cinema film frame, natural 35mm depth of field, authentic people and environments',
-      'cartoon-3d': 'Stylized 3D animated movie look, soft volumetric lighting, vivid charming colors',
+      'cartoon-3d': 'High-detail realistic 3D animated film render, soft volumetric lighting, vivid depth of field, authentic textures',
       anime: 'Japanese cinematic anime cel-shaded art, crisp linework, dramatic light glow',
-      'illustration-2d': '2D storybook editorial illustration, subtle ink lines, warm gouache palette',
+      'cinematic-epic': 'Epic historical cinematic widescreen film still, golden hour rays, grand ancient atmosphere, 35mm anamorphic depth',
+      'illustration-2d': '2D stylized cartoon storybook illustration, crisp ink lines, warm vibrant gouache palette',
+      realistic: 'Photorealistic live-action cinema film frame, natural 35mm depth of field, authentic people and environments',
       'nusantara-fantasy': 'Atmospheric Indonesian heritage fantasy art, warm golden mist, silhouettes',
       claymation: 'Handcrafted claymation stop-motion diorama, tactile studio lighting',
       standard: 'Clean natural cinematic photography',
@@ -442,15 +444,43 @@ app.post('/api/ai/batch-generate', async (req: Request, res: Response) => {
     const count = Math.min(20, Math.max(2, Number(req.body?.count) || 10));
     const aspectRatio = sanitizeString(req.body?.aspectRatio, 10, '9:16');
     const style = sanitizeString(req.body?.style, 80, 'edukatif cepat');
+    const visualStyle = sanitizeString(req.body?.visualStyle, 40, 'ghibli');
 
     if (!niche) {
       res.status(400).json({ error: 'Niche atau tema utama wajib diisi.' });
       return;
     }
 
+    const styleHints: Record<string, string> = {
+      'seedance-motion': 'Seedance cinematic multi-shot video prompt: smooth slow dolly-in camera movement, fluid realistic motion, atmospheric lighting continuity, authentic historical wardrobe and environment',
+      ghibli: 'Studio Ghibli hand-painted watercolor anime style, warm golden sky, expressive clouds, nostalgic lighting',
+      'cartoon-3d': 'High-detail realistic 3D animated film render, soft volumetric lighting, vivid depth of field, authentic textures',
+      anime: 'Japanese cinematic anime cel-shaded art, crisp linework, dramatic light glow',
+      'cinematic-epic': 'Epic historical cinematic widescreen film still, golden hour rays, grand ancient atmosphere, 35mm anamorphic depth',
+      'illustration-2d': '2D stylized cartoon storybook illustration, crisp ink lines, warm vibrant gouache palette',
+      realistic: 'Photorealistic live-action cinema film frame, natural 35mm depth of field, authentic people and environments',
+      'nusantara-fantasy': 'Atmospheric Indonesian heritage fantasy art, warm golden mist, silhouettes',
+      claymation: 'Handcrafted claymation stop-motion diorama, tactile studio lighting',
+      standard: 'Clean natural cinematic photography',
+    };
+    const styleHint = styleHints[visualStyle] || styleHints.ghibli;
+
     const data = await runStructuredJson(
-      `Buatkan tepat ${count} ide dan blueprint video berbeda dalam sekali jalan untuk niche "${niche}". Bahasa: ${language}. Format rasio: ${aspectRatio}. Gaya: ${style}. Setiap item harus punya hook 3 detik, judul menarik tanpa clickbait melanggar kebijakan YouTube, 3 adegan inti (headline & subtitle singkat), tags relevan, dan slot jam unggah terbaik WIB.`,
-      'Anda adalah produser konten massal profesional. Hasilkan daftar proyek video yang bervariasi, orisinal, aman monetisasi YouTube, dan mudah langsung diedit atau dijadwalkan.',
+      `Buatkan tepat ${count} ide dan blueprint video berbeda dalam sekali jalan untuk niche/tema: "${niche}".
+Bahasa: ${language}. Format rasio: ${aspectRatio}. Gaya narasi: ${style}. Gaya visual AI pilihan pengguna: ${visualStyle} (${styleHint}).
+
+ATURAN WAJIB agar setiap adegan BENAR-BENAR NYAMBUNG dengan narasi sejarah atau kisah (contoh: untuk kisah Ashabul Kahfi atau sejarah Islam/Nusantara, visual harus bertema gua kuno, gurun senja, reruntuhan batu sejarah, cahaya spiritual, langit malam berbintang — BUKAN makanan atau kota modern acak):
+- Setiap video memiliki hook 3 detik, judul menarik tanpa clickbait melanggar kebijakan YouTube, deskripsi singkat, tags relevan, slot jam unggah terbaik WIB, dan 3 adegan inti.
+- Untuk setiap adegan sertakan:
+  - "headline": judul singkat layar (3-6 kata).
+  - "subtitle": ringkasan 1 kalimat caption.
+  - "narration": 1-2 kalimat narasi suara alami untuk dibacakan voice-over (sekitar 12-20 kata).
+  - "visualSearchQuery": 2-4 kata kunci BAHASA INGGRIS spesifik objek/lokasi nyata foto publik Wikimedia Commons yang sangat relevan dengan adegan ini (contoh: "ancient stone cave sunlight", "desert canyon sunset", "historic ruins arch", "starry desert night").
+  - "visualPrompt": deskripsi visual detail bahasa Inggris yang menyertakan subjek spesifik adegan ini dan gaya "${styleHint}".
+  - "visualBackdrop": pilih SATU kategori latar artistik paling sesuai: "cave-desert" | "mountain-sky" | "nature-forest" | "ocean-horizon" | "city-night" | "historic-ruins" | "spiritual-light" | "cozy-room".
+  - "bgColorA", "bgColorB", "accentColor": kode warna hex (#RRGGBB) harmonis sesuai suasana cerita adegan.
+  - "durationSec": 5 hingga 8 detik.`,
+      'Anda adalah produser konten sejarah, edukasi, dan animasi profesional Indonesia. Pastikan setiap visual, palet warna, backdrop, dan narasi 100% selaras dengan topik cerita pengguna, orisinal, aman monetisasi YouTube, dan mudah langsung diedit atau dirender.',
       {
         type: 'object',
         properties: {
@@ -473,9 +503,39 @@ app.post('/api/ai/batch-generate', async (req: Request, res: Response) => {
                     properties: {
                       headline: { type: 'string' },
                       subtitle: { type: 'string' },
+                      narration: { type: 'string' },
+                      visualSearchQuery: { type: 'string' },
+                      visualPrompt: { type: 'string' },
+                      visualBackdrop: {
+                        type: 'string',
+                        enum: [
+                          'cave-desert',
+                          'mountain-sky',
+                          'nature-forest',
+                          'ocean-horizon',
+                          'city-night',
+                          'historic-ruins',
+                          'spiritual-light',
+                          'cozy-room',
+                        ],
+                      },
+                      bgColorA: { type: 'string' },
+                      bgColorB: { type: 'string' },
+                      accentColor: { type: 'string' },
                       durationSec: { type: 'integer' },
                     },
-                    required: ['headline', 'subtitle', 'durationSec'],
+                    required: [
+                      'headline',
+                      'subtitle',
+                      'narration',
+                      'visualSearchQuery',
+                      'visualPrompt',
+                      'visualBackdrop',
+                      'bgColorA',
+                      'bgColorB',
+                      'accentColor',
+                      'durationSec',
+                    ],
                   },
                 },
               },
